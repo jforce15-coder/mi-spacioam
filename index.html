@@ -341,6 +341,17 @@
   .sa-rf-side-lbl { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-muted); line-height: 1.3; }
   .sa-rf-side-val { font-family: var(--sans); font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); margin-top: 8px; }
   .sa-rf-side-sub { font-family: var(--sans); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-muted); margin-top: 3px; }
+  /* Teléfono: la tabla cabe en 375 px (antes las tarjetas de abajo la estiraban y la columna GTQ quedaba cortada) */
+  .sa-rf-grid-wrap > * { min-width: 0; }
+  @media (max-width: 519px) {
+    .sa-rf-grid-wrap { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 22px; }
+    .sa-rf-row { grid-template-columns: minmax(0, 1fr) 30px 74px 80px; gap: 6px; }
+    .sa-rf-lbl { white-space: normal; overflow: visible; line-height: 1.3; overflow-wrap: anywhere; }
+    .sa-rf-colhead .sa-rf-lbl, .sa-rf-colhead .sa-rf-n, .sa-rf-colhead .sa-rf-v { letter-spacing: 0.08em; }
+    .sa-rf-row.sa-rf-total, .sa-rf-row.sa-rf-strong { margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; }
+    .sa-rf-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sa-rf-side > .sa-rf-sidecard:nth-child(2) { grid-column: 1 / -1; order: 3; }
+  }
   @media (min-width: 920px) {
     .sa-rf-grid-wrap { grid-template-columns: 1fr 230px; gap: 28px; padding: 18px 28px 28px; }
     .sa-rf-side { grid-template-columns: 1fr; align-content: start; }
@@ -485,7 +496,7 @@
   <script type="text/x-mi-jsx" src="pedidosya-ui.jsx?v=20261008"></script>
   <script type="text/x-mi-jsx" src="pedidosya.jsx?v=20261114priv"></script>
   <script type="text/x-mi-jsx" src="dashboard.jsx?v=20260943"></script>
-  <script type="text/x-mi-jsx" src="sections.jsx?v=20261118fee"></script>
+  <script type="text/x-mi-jsx" src="sections.jsx?v=20261123ronda"></script>
   <script type="text/x-mi-jsx" src="retencion-batch.jsx?v=20261014"></script>
   <script type="text/x-mi-jsx" src="conta.jsx?v=20261118cal"></script>
   <script type="text/x-mi-jsx" src="conta-facturas.jsx?v=20261114priv"></script>

@@ -25,7 +25,10 @@ const DistributionSection = ({ pdata, fmt, t, lang }) => {
       <Card pad={28}>
         <div className="sa-dist-grid">
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <Donut segments={segs} size={232} thickness={30} centerLabel={moneyEl(gross)} centerSub={t("kpi_gross")} />
+            {/* El centro es la suma de las partes: así los «% del total» cuadran con el número de en medio.
+                El IVA no sale del ingreso bruto (se cobra aparte), por eso con IVA el total es «bruto + IVA». */}
+            <Donut segments={segs} size={232} thickness={30} centerLabel={moneyEl(Math.abs(denom - gross) > 0.5 ? denom : gross)}
+              centerSub={Math.abs(denom - gross) <= 0.5 ? t("kpi_gross") : hasIva ? (lang === "es" ? "Ingreso bruto + IVA" : "Gross income + VAT") : (lang === "es" ? "Total" : "Total")} />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             {segs.map((s, i) => (
@@ -2464,6 +2467,8 @@ const DepositsSection = ({ allProps, pdata, period, fmt, t, lang }) => {
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 14px", background: "var(--ink)", color: "var(--alabaster)", borderRadius: 999, fontFamily: "var(--sans)", fontSize: 11, fontWeight: 600, letterSpacing: "0.16em" }}>{mon}</span>
               <span style={{ fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.1em", color: "var(--fg-muted)" }}>{groups.length} {view === "owner" ? tr("socios", "owners") : tr("propiedades", "properties")}</span>
+              {/* El total a depositar se lee sin deslizar la tabla (en el teléfono su columna queda fuera de la pantalla) */}
+              <span style={{ marginLeft: "auto", fontFamily: "var(--sans)", fontSize: 13, fontWeight: 600, color: "var(--ink)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{t("dep_total_row")} {fmtMon(tot.total, mon)}</span>
             </div>
             <div className="sa-setup-scroll">
               <table className="sa-setup-table sa-dep-table">
