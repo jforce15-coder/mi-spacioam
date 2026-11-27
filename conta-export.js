@@ -3,17 +3,9 @@
 // ============================================================
 (function () {
   "use strict";
-  const XLSX_SRC = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-  let _xlsxP = null;
+  /* Excel se baja la primera vez que se usa (libs.js). */
   function loadXLSX() {
-    if (window.XLSX) return Promise.resolve(window.XLSX);
-    if (_xlsxP) return _xlsxP;
-    _xlsxP = new Promise((res, rej) => {
-      const s = document.createElement("script");
-      s.src = XLSX_SRC; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error("No se pudo cargar Excel."));
-      document.head.appendChild(s);
-    });
-    return _xlsxP;
+    return window.SpacioLibs.cargar("xlsx").then((X) => X || Promise.reject(new Error("No se pudo cargar Excel.")));
   }
 
   const HEAD = ["Fecha", "TT", "Descripción", "No. Doc", "Debe", "Haber", "Saldo", "Tag (Descripción)", "Categoría"];

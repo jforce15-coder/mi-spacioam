@@ -17,7 +17,7 @@ const rbMoney = (v) => "Q " + (Math.round((v || 0) * 100) / 100).toLocaleString(
 
 async function rbParsePdf(file) {
   const out = { name: "", nit: "", amount: 0, base: 0, ym: "", fecha: "", constancia: "" };
-  if (!window.pdfjsLib) return out;
+  if (!(await window.SpacioLibs.cargar("pdf"))) return out;
   const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const page = await pdf.getPage(1);
   const items = (await page.getTextContent()).items.map(x => String(x.str || "").trim()).filter(Boolean);

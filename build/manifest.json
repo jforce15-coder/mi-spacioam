@@ -43,7 +43,7 @@
   {
    "src": "pedidosya.jsx",
    "out": "pedidosya.js",
-   "h": "c69330e3cd"
+   "h": "4f53ed1bd7"
   },
   {
    "src": "dashboard.jsx",
@@ -58,7 +58,7 @@
   {
    "src": "retencion-batch.jsx",
    "out": "retencion-batch.js",
-   "h": "5c190f9563"
+   "h": "ff917dbb5c"
   },
   {
    "src": "conta.jsx",
@@ -68,7 +68,7 @@
   {
    "src": "conta-facturas.jsx",
    "out": "conta-facturas.js",
-   "h": "1b4a662afb"
+   "h": "d3a8beb028"
   },
   {
    "src": "contratos.jsx",

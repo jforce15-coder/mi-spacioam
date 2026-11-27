@@ -1464,6 +1464,7 @@ function pyaRetDone() { try { return new Set(JSON.parse(localStorage.getItem(PYA
 
 async function pyaParseRetencion(file) {
   const buf = await file.arrayBuffer();
+  await window.SpacioLibs.cargar("pdf");
   const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
   const page = await pdf.getPage(1);
   const tc = await page.getTextContent();

@@ -669,8 +669,15 @@
     filas: async (tab, opts) => ((await leerHojas([tab], opts)).tabs[tab] || []),
     texto: async (tab, opts) => aCSV((await leerHojas([tab], opts)).tabs[tab] || []),
   };
+  /* Nada en fila (hub ds/velocidad.md, regla 7; 27-nov-2026): con sesión, la lectura sale en cuanto carga este archivo,
+     en paralelo con React y las pantallas, en vez de esperar a que la app arranque (~1 s menos en el teléfono).
+     La primera load() la usa; si falló, lee de nuevo como siempre. Las siguientes (al actualizar) leen fresco. */
+  let lecturaInicial = null;
+  try { if (window.SASesion && window.SASesion.leer()) lecturaInicial = leerHojas(PESTANAS).catch(() => null); } catch (e) {}
   async function load() {
-    const r = await leerHojas(PESTANAS);
+    const pre = lecturaInicial; lecturaInicial = null;
+    const r0 = pre ? await pre : null;
+    const r = (r0 && r0.ok && r0.tabs) ? r0 : await leerHojas(PESTANAS);
     const tabla = (name) => objectify((r.tabs[name] || []).map(f => f.map(c => String(c == null ? "" : c))));
     /* Nada en fila (hub ds/velocidad.md, regla 7): las 12 pestañas llegan juntas en una sola llamada.
        Las «best effort» siguen igual: si una falta, queda vacía. */

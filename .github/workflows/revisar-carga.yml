@@ -1,0 +1,26 @@
+# Mi abre liviano (27-nov-2026): React de producción y Excel, pdf.js y fflate solo cuando una pantalla los usa.
+# .github/carga-perezosa.js falla si index.html vuelve a cargarlos al abrir o si alguien los usa sin pedirlos a libs.js.
+
+name: Revisar carga
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "**.js"
+      - "**.jsx"
+      - ".github/workflows/revisar-carga.yml"
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Mi abre sin librerías pesadas y cada uso las pide
+        run: node .github/carga-perezosa.js .

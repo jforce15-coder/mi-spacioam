@@ -7,7 +7,7 @@
      · crossReference(orders, invoices, importedSet)
      · helpers (links, money, dates, NITs)
    Depende de SheetJS (window.XLSX) para Excel/XML/HTML y de
-   pdf.js (window.pdfjsLib) para PDF — ambos cargados en el HTML.
+   pdf.js (window.pdfjsLib) para PDF — los pide a libs.js la primera vez.
    ============================================================ */
 (function () {
   "use strict";
@@ -322,7 +322,7 @@
     try {
       if (name.endsWith(".pdf")) {
         rows = await parsePDF(file, warnings);
-      } else if (window.XLSX) {
+      } else if (await window.SpacioLibs.cargar("xlsx")) {
         const buf = await readArrayBuffer(file);
         const wb = window.XLSX.read(new Uint8Array(buf), { type: "array", cellDates: false, raw: true });
         const ws = wb.Sheets[wb.SheetNames[0]];
@@ -350,7 +350,7 @@
 
   // PDF → texto → filas (best-effort, se apoya en los 9 dígitos del NIT)
   async function parsePDF(file, warnings) {
-    if (!window.pdfjsLib) { warnings.push("Visor de PDF no disponible."); return []; }
+    if (!(await window.SpacioLibs.cargar("pdf"))) { warnings.push("Visor de PDF no disponible."); return []; }
     const buf = await readArrayBuffer(file);
     const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
     const lines = [];
@@ -677,7 +677,7 @@
     for (const f of files) {
       const name = (f.name || "").toLowerCase();
       if (/\.zip$/.test(name)) {
-        if (!window.fflate) { bad++; continue; }
+        if (!(await window.SpacioLibs.cargar("fflate"))) { bad++; continue; }
         try { const buf = new Uint8Array(await f.arrayBuffer()); const unz = window.fflate.unzipSync(buf); const dec = new TextDecoder();
           Object.keys(unz).forEach(fnm => { if (/\.xml$/i.test(fnm)) add(dec.decode(unz[fnm]), fnm.split("/").pop()); });
         } catch (e) { bad++; }

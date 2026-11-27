@@ -994,7 +994,7 @@ const LT_DRAFT_KEY = "sa-lt-draft";
 function ltMap() { try { return JSON.parse(localStorage.getItem(LT_MAP_KEY)) || {}; } catch (e) { return {}; } }
 function ltRemember(d) { const m = ltMap(); [d.cuenta, d.depositante].filter(Boolean).forEach(k => { m[window.SaRows.norm(k)] = d.property_name; }); try { localStorage.setItem(LT_MAP_KEY, JSON.stringify(m)); } catch (e) {} }
 async function ltPdfText(file) {
-  if (!window.pdfjsLib) return "";
+  if (!(await window.SpacioLibs.cargar("pdf"))) return "";
   const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   let t = ""; for (let p = 1; p <= Math.min(pdf.numPages, 3); p++) { const pg = await pdf.getPage(p); const c = await pg.getTextContent(); t += c.items.map(i => i.str).join(" ") + "\n"; }
   return t;
