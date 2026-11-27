@@ -72,8 +72,7 @@
   }
 
   function loadPdfLib() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-    return Promise.resolve(null);
+    return window.SpacioLibs.cargar("pdf");   // se baja la primera vez (libs.js); null si no hay red
   }
 
   async function pdfDoc(file) {

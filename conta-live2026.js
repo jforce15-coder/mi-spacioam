@@ -171,6 +171,7 @@
         const r = await fetch(url);
         if (!r.ok) continue;
         const buf = await r.arrayBuffer();
+        await window.SpacioLibs.cargar("xlsx");
         const stmts = parseWorkbook(buf);
         let changed = false;
         stmts.forEach(s => { persist(s); changed = true; });

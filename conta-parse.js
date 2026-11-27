@@ -8,24 +8,9 @@
 (function () {
   "use strict";
 
-  const PDFJS_SRC = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-  const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-  let _libPromise = null;
+  /* pdf.js se baja la primera vez que se usa (libs.js). */
   function loadLib() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
-    if (_libPromise) return _libPromise;
-    _libPromise = new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = PDFJS_SRC;
-      s.onload = () => {
-        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; } catch (e) {}
-        resolve(window.pdfjsLib);
-      };
-      s.onerror = () => reject(new Error("No se pudo cargar pdf.js"));
-      document.head.appendChild(s);
-    });
-    return _libPromise;
+    return window.SpacioLibs.cargar("pdf").then((lib) => lib || Promise.reject(new Error("No se pudo cargar pdf.js")));
   }
 
   function num(s) { return parseFloat(String(s).replace(/,/g, "")) || 0; }
