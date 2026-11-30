@@ -81,6 +81,16 @@
   .sa-hsp-btn.busy svg { animation: sa-hsp-spin 1.2s linear infinite; }
   @keyframes sa-hsp-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .sa-hsp-btn.busy svg { animation: none; opacity: .5; } }
+  /* Área de toque de 44 px (ronda de Mi, 30-nov-2026): el botón se ve igual, el dedo atina en un área mayor. */
+  .sa-hsp-btn { position: relative; }
+  .sa-hsp-btn::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
+  .sa-seg-btn::after { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
+  @media (pointer: coarse) {
+    .sa-exp-ico { position: relative; min-width: 44px; min-height: 36px; justify-content: center; }
+    .sa-exp-ico::after { content: ""; position: absolute; left: -1px; right: -1px; top: -5px; bottom: -5px; }
+    .sa-exp-chip { min-height: 36px; margin-top: 4px; margin-bottom: 4px; }
+    .sa-exp-acts { gap: 6px !important; }
+  }
   .sa-hsp-txt { font-family: var(--sans); font-size: 10px; letter-spacing: 0.08em; color: var(--fg-muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 759px) { .sa-hsp-txt { display: none; } }
   .sa-avatar { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--ink-08); background: var(--beige-soft);
@@ -484,7 +494,7 @@
   <script src="conta-pdfs.js?v=20260820"></script>
   <script src="conta-opex.js?v=20260820"></script>
   <script src="conta-calendario.js?v=20261118"></script>
-  <script type="text/x-mi-jsx" src="ui.jsx?v=20261031mov"></script>
+  <script type="text/x-mi-jsx" src="ui.jsx?v=20261130toque"></script>
   <script type="text/x-mi-jsx" src="sa-combo.jsx?v=20260923"></script>
   <script type="text/x-mi-jsx" src="hold-confirm.jsx?v=20261119"></script>
   <script src="noti-data.js?v=20261013"></script>
@@ -495,7 +505,7 @@
   <script type="text/x-mi-jsx" src="pedidosya-ui.jsx?v=20261008"></script>
   <script type="text/x-mi-jsx" src="pedidosya.jsx?v=20261114priv"></script>
   <script type="text/x-mi-jsx" src="dashboard.jsx?v=20260943"></script>
-  <script type="text/x-mi-jsx" src="sections.jsx?v=20261123ronda"></script>
+  <script type="text/x-mi-jsx" src="sections.jsx?v=20261130toque"></script>
   <script type="text/x-mi-jsx" src="retencion-batch.jsx?v=20261014"></script>
   <script type="text/x-mi-jsx" src="conta.jsx?v=20261118cal"></script>
   <script type="text/x-mi-jsx" src="conta-facturas.jsx?v=20261114priv"></script>

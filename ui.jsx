@@ -145,7 +145,7 @@ const Segmented = ({ options, value, onChange, size = "md" }) => {
       {options.map(o => {
         const active = o.value === value, fondo = active && !pd.mov;
         return (
-          <button key={o.value} data-on={active ? "1" : undefined} onClick={() => onChange(o.value)} style={{
+          <button key={o.value} className="sa-seg-btn" data-on={active ? "1" : undefined} onClick={() => onChange(o.value)} style={{
             position: "relative", zIndex: 1, border: "none", cursor: "pointer", padding: pad, borderRadius: 999,
             fontFamily: "var(--sans)", fontSize: fs, fontWeight: 500, letterSpacing: "0.12em", textTransform: "uppercase",
             background: fondo ? "var(--alabaster)" : "transparent",
