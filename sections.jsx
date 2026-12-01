@@ -425,7 +425,7 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
                   <span className="sa-exp-desc">
                     {window.SpacioReportes ? window.SpacioReportes.cleanComment(r.desc) || r.desc : r.desc}
                     {window.SpacioReportes && window.SpacioReportes.refOf(r.desc) && window.SpacioReportes.get(window.SpacioReportes.refOf(r.desc)) && (
-                      <button onClick={() => setRepBox(window.SpacioReportes.get(window.SpacioReportes.refOf(r.desc)))}
+                      <button className="sa-exp-chip" onClick={() => setRepBox(window.SpacioReportes.get(window.SpacioReportes.refOf(r.desc)))}
                         style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: 10, border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 8, padding: "3px 8px", fontFamily: "var(--sans)", fontSize: 10, letterSpacing: "0.06em", color: "var(--fg-muted)", verticalAlign: "middle" }}>
                         <Icon name="eye" size={12} stroke="currentColor" />{lang === "es" ? "Ver detalle" : "View detail"}
                       </button>
@@ -434,7 +434,7 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
                     {isAdmin && r.adminOnly && <em style={{ fontStyle: "normal", color: "var(--attention-text)", fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", marginLeft: 8, border: "1px solid var(--peach-12)", borderRadius: 6, padding: "2px 6px", verticalAlign: "middle" }}>{lang === "es" ? "oculto al socio" : "owner-hidden"}</em>}
                     {isAdmin && r.catTagConflict && <em style={{ fontStyle: "normal", color: "var(--attention-text)", fontSize: 9.5, letterSpacing: "0.1em", textTransform: "uppercase", marginLeft: 8, border: "1px solid var(--peach)", borderRadius: 6, padding: "2px 6px", verticalAlign: "middle" }} title={lang === "es" ? "La categoría dice cobrable pero el tag dice Gasto Spacio AM. Usa el botón para dejar las dos iguales." : "Category says billable but tag says Spacio AM. Use the button to make both match."}>{lang === "es" ? "categoría ≠ tag" : "category ≠ tag"}</em>}
                     {isAdmin && (
-                      <button type="button" onClick={() => setBillable(r, !!r.adminOnly)} disabled={visBusy === r.orderId}
+                      <button type="button" className="sa-exp-ico" onClick={() => setBillable(r, !!r.adminOnly)} disabled={visBusy === r.orderId}
                         title={r.adminOnly ? (lang === "es" ? "No se cobra al socio · tocar para cobrarlo (insumos & gastos)" : "Not billed · tap to bill as supplies") : (lang === "es" ? "Se cobra al socio · tocar para marcarlo Gasto Spacio AM" : "Billed · tap to mark as Spacio AM expense")}
                         aria-label={lang === "es" ? "Cobrable al socio" : "Billable to owner"}
                         style={{ display: "inline-flex", alignItems: "center", marginLeft: 8, border: "1px solid " + (r.adminOnly ? "var(--peach)" : "var(--ink-08)"), background: r.adminOnly ? "var(--peach-12, rgba(233,130,106,.12))" : "var(--alabaster)", cursor: "pointer", borderRadius: 7, padding: "3px 6px", color: r.adminOnly ? "var(--attention-text)" : "var(--fg-muted)", verticalAlign: "middle" }}>
@@ -442,19 +442,19 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
                       </button>
                     )}
                     {(r.orderUrl || r.authProductos || r.authTarifa) && (
-                      <button onClick={() => setInvBox({ orderUrl: r.orderUrl, authProductos: r.authProductos, authTarifa: r.authTarifa, desc: r.desc, vendor: r.desc, amountGTQ: r.amountGTQ, day: r.y != null ? r.y + "-" + String(r.m + 1).padStart(2, "0") + "-" + String(r.day || 1).padStart(2, "0") : "" })}
+                      <button className="sa-exp-chip" onClick={() => setInvBox({ orderUrl: r.orderUrl, authProductos: r.authProductos, authTarifa: r.authTarifa, desc: r.desc, vendor: r.desc, amountGTQ: r.amountGTQ, day: r.y != null ? r.y + "-" + String(r.m + 1).padStart(2, "0") + "-" + String(r.day || 1).padStart(2, "0") : "" })}
                         style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: 10, border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 8, padding: "3px 8px", fontFamily: "var(--sans)", fontSize: 10, letterSpacing: "0.06em", color: "var(--fg-muted)", verticalAlign: "middle" }}>
                         <Icon name="eye" size={12} stroke="currentColor" />{lang === "es" ? "Ver factura" : "View invoice"}
                       </button>
                     )}
                     {soportesFor(r).map((f, fi) => (
-                      <a key={fi} href={f.url} target="_blank" rel="noopener noreferrer"
+                      <a key={fi} className="sa-exp-chip" href={f.url} target="_blank" rel="noopener noreferrer"
                         style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: 10, border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 8, padding: "3px 8px", fontFamily: "var(--sans)", fontSize: 10, letterSpacing: "0.06em", color: "var(--fg-muted)", verticalAlign: "middle", textDecoration: "none" }}>
                         <Icon name="eye" size={12} stroke="currentColor" />{(lang === "es" ? "Factura" : "Invoice") + (soportesFor(r).length > 1 ? " " + (fi + 1) : "")}
                       </a>
                     ))}
                     {isAdmin && window.SpacioFiles && soportesFor(r).length < 2 && (
-                      <label title={lang === "es" ? "Adjuntar factura (PDF o imagen) · máx. 2 por gasto" : "Attach invoice (PDF or image) · max 2 per expense"}
+                      <label className="sa-exp-chip" title={lang === "es" ? "Adjuntar factura (PDF o imagen) · máx. 2 por gasto" : "Attach invoice (PDF or image) · max 2 per expense"}
                         style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8, border: "1px dashed var(--warm-grey)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 8, padding: "3px 7px", fontFamily: "var(--sans)", fontSize: 10, letterSpacing: "0.06em", color: "var(--fg-muted)", verticalAlign: "middle" }}>
                         {facturaBusy === String(r.orderId || expenseKey(r))
                           ? <span className="sa-spin" style={{ width: 11, height: 11, border: "2px solid var(--warm-grey)", borderTopColor: "var(--peach)", borderRadius: "50%", display: "inline-block" }} />
@@ -464,9 +464,9 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
                       </label>
                     )}
                     {isAdmin && (
-                      <span style={{ display: "inline-flex", gap: 4, marginLeft: 8, verticalAlign: "middle" }}>
-                        <button title={lang === "es" ? "Editar" : "Edit"} onClick={() => setEditExp(r)} style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 7, padding: "3px 6px", color: "var(--fg-muted)" }}><Icon name="pencil" size={12} stroke="currentColor" /></button>
-                        <button title={lang === "es" ? "Eliminar" : "Delete"} onClick={() => deleteExp(r)} style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 7, padding: "3px 6px", color: "var(--fg-muted)" }}><Icon name="trash" size={12} stroke="currentColor" /></button>
+                      <span className="sa-exp-acts" style={{ display: "inline-flex", gap: 4, marginLeft: 8, verticalAlign: "middle" }}>
+                        <button className="sa-exp-ico" aria-label={lang === "es" ? "Editar gasto" : "Edit expense"} title={lang === "es" ? "Editar" : "Edit"} onClick={() => setEditExp(r)} style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 7, padding: "3px 6px", color: "var(--fg-muted)" }}><Icon name="pencil" size={12} stroke="currentColor" /></button>
+                        <button className="sa-exp-ico" aria-label={lang === "es" ? "Eliminar gasto" : "Delete expense"} title={lang === "es" ? "Eliminar" : "Delete"} onClick={() => deleteExp(r)} style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 7, padding: "3px 6px", color: "var(--fg-muted)" }}><Icon name="trash" size={12} stroke="currentColor" /></button>
                       </span>
                     )}
                   </span>
