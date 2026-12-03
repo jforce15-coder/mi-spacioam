@@ -83,6 +83,9 @@ const AV_CSS = `
 .av-prog-fill { height: 100%; border-radius: 999px; background: var(--peach); transition: width .36s var(--ease); }
 .av-prog-sub { margin-top: 8px; font-family: var(--sans); font-size: 11px; letter-spacing: 0.03em; color: var(--fg-muted); }
 .av-rowbtn { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--peach); background: var(--peach-12, rgba(233,130,106,0.12)); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: filter .18s var(--ease); }
+/* Área de toque de 44 px sin cambiar el dibujo (design system: --tap-min y .sa-toque, P-2026-11-05-05). */
+.av-rowbtn { position: relative; }
+.av-rowbtn::after { content: ""; position: absolute; inset: -7px; border-radius: 999px; }
 .av-rowbtn:hover:not(:disabled) { filter: brightness(.94); }
 .av-rowbtn:disabled { background: transparent; border-color: var(--divider); color: var(--fg-subtle); cursor: default; }
 .av-dot-busy { width: 8px; height: 8px; border-radius: 50%; background: var(--peach); animation: av-pulse 1s var(--ease) infinite; }
