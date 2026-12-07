@@ -620,6 +620,57 @@
     return (bestName && bestScore >= 6) ? best : "";
   }
 
+  // ============================================================
+  // Recorrido de Alma (alma-app · Macro): el archivo que la app comparte al terminar de recorrer los pedidos
+  // (un pedido por renglón: orderId, orderUrl, fecha, monto, direccion). Juan, 7-dic-2026.
+  // ============================================================
+  const llanoR = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  // La propiedad por su dirección de entrega: tiene que aparecer el EDIFICIO y el NÚMERO de apartamento, y solo una
+  // propiedad puede cumplirlo. Con duda devuelve "" (la fila se guarda sin propiedad, con su enlace, para revisarla).
+  function matchDireccion(direccion, names) {
+    const h = llanoR(direccion); if (!h.trim()) return "";
+    const pegado = h.replace(/[^a-z0-9]/g, "");
+    const fichas = h.split(/[^a-z0-9]+/).filter(Boolean);
+    const hits = {};
+    (names || []).forEach(name => {
+      const parts = String(name).split(/\s*-\s*/).map(x => llanoR(x).replace(/[^a-z0-9]/g, "")).filter(Boolean);
+      if (parts.length < 2) return;
+      const unidad = parts[parts.length - 1];
+      const edificio = (parts.length >= 3 ? parts.slice(1, -1) : parts.slice(0, -1)).join("");
+      if (edificio.length < 3 || !/[a-z]/.test(edificio) || !unidad) return;
+      if (pegado.indexOf(edificio) < 0 || fichas.indexOf(unidad) < 0) return;
+      const clave = parts.join("-");
+      // entre «Z13-Narama-623» y «Z13 - Narama - 623» gana la forma con espacios (la de la hoja)
+      if (!hits[clave] || /\s-\s/.test(name)) hits[clave] = name;
+    });
+    const k = Object.keys(hits);
+    return k.length === 1 ? hits[k[0]] : "";
+  }
+  function parseRecorrido(text, names) {
+    let o; try { o = JSON.parse(String(text || "").trim()); } catch (e) { return { error: "json", records: [] }; }
+    const lista = o && Array.isArray(o.pedidos) ? o.pedidos : null;
+    if (!lista) return { error: "formato", records: [] };
+    const seen = new Set(), out = [];
+    lista.forEach((p, i) => {
+      if (!p) return;
+      const url = String(p.orderUrl || "").trim();
+      let id = String(p.orderId || "").trim();
+      if (!id) { const m = url.match(/orderId=(\d+)/i); id = m ? m[1] : ""; }
+      const key = id || url; if (!key || seen.has(key)) return; seen.add(key);
+      const dir = String(p.direccion || "").trim();
+      const monto = numQ(p.monto);
+      out.push({ id: "r" + i, orderId: id, orderUrl: url, day: parseLooseDate(p.fecha) || "", amount: monto > 0 ? String(monto) : "",
+        direccion: dir, property_name: matchDireccion(dir, names), nota: String(p.nota || "") });
+    });
+    return { records: out, nombre: String(o.nombre || "") };
+  }
+  // la fila de «insumos & gastos» de un pedido del recorrido (la propiedad puede ir vacía: se revisa por su enlace)
+  function recorridoSheetRow(r) {
+    const m = String(r.day || "").match(/^\d{4}-(\d{2})-/);
+    return { Mes: m ? +m[1] : "", "Fecha de pedido": r.day, property_name: r.property_name || "", valor: numQ(r.amount),
+      categoria: "insumos & gastos", Comentario: "insumos", orderId: r.orderId || ("PYA-" + String(r.orderUrl).replace(/[^A-Za-z0-9]+/g, "-").slice(-40)), orderUrl: r.orderUrl || "" };
+  }
+
   // ---------- file readers ----------
   function readText(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsText(file); }); }
   function readArrayBuffer(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsArrayBuffer(file); }); }
@@ -757,6 +808,7 @@
   window.PedidosYa = {
     NIT_PRODUCTOS, NIT_TARIFA, TOL, REVIEW_TOL,
     parseOrderFiles, parseSATFile, parseOrdersText,
+    parseRecorrido, matchDireccion, recorridoSheetRow,
     crossReference, buildComment, toSheetRow,
     // SAT-only flow + manual + deposits
     pairSATInvoices, buildCommentLine, toSheetRowFromLine,
