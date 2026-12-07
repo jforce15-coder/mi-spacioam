@@ -181,6 +181,7 @@ const PedidosYaImport = ({ lang }) => {
     { k: "sat", label: tr("Facturas SAT", "SAT invoices"), icon: "file" },
     { k: "manual", label: tr("Gasto manual", "Manual expense"), icon: "coins" },
     { k: "deposit", label: tr("Depósitos", "Deposits"), icon: "wrench" },
+    { k: "recorrido", label: tr("Recorrido de Alma", "Alma route"), icon: "file" },
     { k: "reportes", label: tr("Reportes", "Reports"), icon: "wrench" },
     { k: "manage", label: tr("Guardados", "Saved"), icon: "pencil" },
   ];
@@ -225,6 +226,9 @@ const PedidosYaImport = ({ lang }) => {
           <div style={{ display: mode === "deposit" ? "block" : "none" }}>
             <PyaDepositPanel lang={lang} propOptions={propOptions} />
             <PyaRetencionesPanel lang={lang} propOptions={propOptions} />
+          </div>
+          <div style={{ display: mode === "recorrido" ? "block" : "none" }}>
+            <PyaRecorridoPanel lang={lang} propOptions={propOptions} addImported={addImported} imported={imported} />
           </div>
           <div style={{ display: mode === "reportes" ? "block" : "none" }}>
             <PyaReportesPanel lang={lang} propOptions={propOptions} addImported={addImported} imported={imported} active={mode === "reportes"} />
@@ -1900,6 +1904,121 @@ async function pyaDiagConn() {
   const key = W.isAdminConn() ? "clave de administrador" : "clave pública (solo archivos)";
   if (r && r.ok) return "Conexión OK · " + host + " · " + key + " · " + ms + " ms" + (r.sheet ? " · " + r.sheet : "");
   return "Falla · " + host + " · " + key + " · " + ms + " ms · " + ((r && r.error) || "sin respuesta");
+}
+
+// ============================================================
+// 5) Recorrido de Alma — el archivo que la app de Alma comparte al terminar de recorrer los pedidos de PedidosYa
+//    (Macro del navegador; Juan, 7-dic-2026). Cada pedido trae fecha, monto, dirección y enlace; la propiedad se deduce
+//    de la dirección (edificio + nº de apto). Con duda queda en blanco y la fila se guarda con su enlace para revisarla.
+// ============================================================
+const PYA_REC_DRAFT_KEY = "sa-pya-recorrido";
+function PyaRecorridoPanel({ lang, propOptions, addImported, imported }) {
+  const P = window.PedidosYa;
+  const es = lang !== "en";
+  const tr = (a, b) => (es ? a : b);
+  const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const [recs, setRecs] = pyUseState(() => { try { const d = JSON.parse(localStorage.getItem(PYA_REC_DRAFT_KEY)); return Array.isArray(d) ? d : []; } catch (e) { return []; } });
+  const [texto, setTexto] = pyUseState("");
+  const [ym, setYm] = pyUseState("");
+  const [busy, setBusy] = pyUseState(false);
+  const [msg, setMsg] = pyUseState("");
+  pyUseEffect(() => { try { localStorage.setItem(PYA_REC_DRAFT_KEY, JSON.stringify(recs)); } catch (e) {} }, [recs]);
+  const names = propOptions.map(o => o.value);
+
+  const cargar = (t) => {
+    const r = P.parseRecorrido(t, names);
+    if (r.error) { setMsg(tr("Eso no es el archivo del recorrido de Alma. Compártelo desde la franja del recorrido y pégalo aquí.", "That is not Alma's route file. Share it from the route strip and paste it here.")); return; }
+    if (!r.records.length) { setMsg(tr("El recorrido no trae pedidos.", "The route has no orders.")); return; }
+    setRecs(r.records); setTexto(""); setYm(""); setMsg("");
+  };
+  const onFile = (files) => { const f = files && files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => cargar(String(rd.result || "")); rd.readAsText(f); };
+  const setRec = (id, patch) => setRecs(rs => rs.map(r => r.id === id ? Object.assign({}, r, patch) : r));
+
+  // los meses que trae el recorrido; por defecto, el que más pedidos tiene
+  const cuenta = {}; recs.forEach(r => { const k = String(r.day || "").slice(0, 7); if (k.length === 7) cuenta[k] = (cuenta[k] || 0) + 1; });
+  const mesesHay = Object.keys(cuenta).sort();
+  const mes = ym || mesesHay.slice().sort((a, b) => cuenta[b] - cuenta[a])[0] || "";
+  const nombreMes = (k) => MESES[+k.slice(5, 7) - 1] + " " + k.slice(0, 4);
+  const yaEsta = (r) => !!(r.orderId && imported && imported.has(String(r.orderId)));
+  const delMes = recs.filter(r => !mes || String(r.day || "").slice(0, 7) === mes || !r.day);
+  const listos = delMes.filter(r => r.day && P.numQ(r.amount) > 0 && !yaEsta(r));
+  const sinProp = listos.filter(r => !r.property_name).length;
+  const sinDatos = delMes.filter(r => !(r.day && P.numQ(r.amount) > 0)).length;
+
+  const save = async () => {
+    if (!listos.length) return;
+    setBusy(true); setMsg("");
+    const rows = listos.map(P.recorridoSheetRow);
+    if (window.SpacioWrite && window.SpacioWrite.enabled()) {
+      const res = await window.SpacioWrite.post("appendInsumos", { rows });
+      if (res && res.ok) {
+        const ids = listos.map(r => r.orderId).filter(Boolean);
+        pyaLocalAdd(ids); if (addImported) addImported(ids);
+        const idsListos = new Set(listos.map(r => r.id));
+        setRecs(rs => rs.filter(r => !idsListos.has(r.id)));
+        setMsg(tr("Listo · " + (res.added != null ? res.added : rows.length) + " pedido(s) guardados en “insumos & gastos”." + (res.skipped ? " " + res.skipped + " ya existían." : "") + (sinProp ? " " + sinProp + " quedaron sin propiedad, con su enlace." : ""),
+          "Done · " + (res.added != null ? res.added : rows.length) + " order(s) saved to “insumos & gastos”." + (res.skipped ? " " + res.skipped + " already existed." : "") + (sinProp ? " " + sinProp + " have no property, with their link." : "")));
+      } else setMsg(tr("No se pudo escribir: " + ((res && res.error) || "sin conexión") + ".", "Could not write: " + ((res && res.error) || "offline") + "."));
+    } else setMsg(tr("La escritura a la hoja no está configurada en este dispositivo.", "Writing to the sheet is not set up on this device."));
+    setBusy(false);
+  };
+
+  return (
+    <React.Fragment>
+      <div style={{ marginTop: 20 }}>
+        <textarea className="pya-input" style={{ width: "100%", minHeight: 84, fontSize: 12, padding: "10px 12px", boxSizing: "border-box" }} value={texto} onChange={e => setTexto(e.target.value)}
+          placeholder={tr("Pega aquí el recorrido que compartió la app de Alma (o sube el archivo).", "Paste here the route shared by the Alma app (or upload the file).")} />
+        <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+          <button className="pya-btn pya-btn-dark" onClick={() => cargar(texto)} disabled={!texto.trim()}><Icon name="check" size={15} stroke="var(--alabaster)" />{tr("Leer recorrido", "Read route")}</button>
+          <label className="pya-copy" style={{ cursor: "pointer" }}><input type="file" accept=".json,.txt,application/json,text/plain" style={{ display: "none" }} onChange={e => onFile(e.target.files)} /><Icon name="file" size={12} stroke="currentColor" />{tr("subir archivo", "upload file")}</label>
+          {recs.length > 0 && <button className="pya-copy" onClick={() => { setRecs([]); setMsg(""); }}><Icon name="x" size={12} stroke="currentColor" />{tr("vaciar", "clear")}</button>}
+        </div>
+      </div>
+
+      {recs.length > 0 && (
+        <React.Fragment>
+          {mesesHay.length > 1 && (
+            <div className="pya-modes" style={{ marginTop: 16 }}>
+              {mesesHay.map(k => <button key={k} className={"pya-mode" + (mes === k ? " on" : "")} onClick={() => setYm(k)}>{nombreMes(k)} · {cuenta[k]}</button>)}
+            </div>
+          )}
+          <div className="pya-deps">
+            {delMes.map(r => (
+              <div className="pya-dep" key={r.id} style={yaEsta(r) ? { opacity: 0.5 } : null}>
+                <div className="pya-dep-body">
+                  <div className="pya-dep-row">
+                    <div style={{ flex: 1 }}><PyaDate value={r.day} onChange={v => setRec(r.id, { day: v })} lang={lang} /></div>
+                    <input className="pya-input" style={{ fontSize: 12, padding: "8px 9px", width: 96 }} inputMode="decimal" value={r.amount} onChange={e => setRec(r.id, { amount: e.target.value })} placeholder="Q 0.00" />
+                  </div>
+                  <PyaMini value={r.property_name} options={propOptions} onChange={v => setRec(r.id, { property_name: v })} placeholder={tr("Propiedad (en blanco si hay duda)…", "Property (blank if unsure)…")} search />
+                  <div style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", lineHeight: 1.45 }}>{r.direccion || tr("Sin dirección leída", "No address read")}</div>
+                  <div className="pya-dep-row">
+                    <span className="pya-dep-ocr">{yaEsta(r) ? <React.Fragment><Icon name="check" size={11} stroke="#5B8A6B" />{tr("ya está en la hoja", "already in the sheet")}</React.Fragment>
+                      : r.property_name ? <React.Fragment><Icon name="check" size={11} stroke="#5B8A6B" />{tr("propiedad deducida", "property guessed")}</React.Fragment>
+                      : <React.Fragment><Icon name="info" size={11} stroke="var(--peach)" />{tr("sin propiedad: se guarda con su enlace", "no property: saved with its link")}</React.Fragment>}</span>
+                    {r.orderUrl && <a className="pya-copy" style={{ marginLeft: "auto" }} href={r.orderUrl} target="_blank" rel="noopener noreferrer"><Icon name="chevronRight" size={12} stroke="currentColor" />{tr("ver pedido", "view order")}</a>}
+                    <button className="pya-copy" onClick={() => setRecs(rs => rs.filter(x => x.id !== r.id))}><Icon name="x" size={12} stroke="currentColor" />{tr("quitar", "remove")}</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </React.Fragment>
+      )}
+
+      {(recs.length > 0 || msg) && (
+        <div className="pya-footer">
+          <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, letterSpacing: "0.03em", color: msg ? "var(--ink)" : "var(--fg-muted)", maxWidth: 440, lineHeight: 1.5 }}>
+            {msg || (tr("Revisa fecha, monto y propiedad. ", "Check date, amount and property. ") + (sinProp ? tr(sinProp + " sin propiedad (se guardan con su enlace). ", sinProp + " with no property (saved with their link). ") : "") + (sinDatos ? tr(sinDatos + " sin fecha o monto: complétalos para guardarlos.", sinDatos + " missing date or amount: fill them in to save them.") : ""))}
+          </span>
+          {recs.length > 0 && <button className="pya-btn pya-btn-dark" onClick={save} disabled={!listos.length || busy}>
+            {busy ? <span className="sa-spin" style={{ width: 13, height: 13, border: "2px solid rgba(250,250,250,0.4)", borderTopColor: "var(--alabaster)", borderRadius: "50%", display: "inline-block" }} /> : <Icon name="check" size={15} stroke="var(--alabaster)" />}
+            {tr("Guardar pedidos", "Save orders")}{listos.length ? " · " + listos.length : ""}
+          </button>}
+        </div>
+      )}
+    </React.Fragment>
+  );
 }
 
 function PyaAdminKey({ lang, onSaved }) {
