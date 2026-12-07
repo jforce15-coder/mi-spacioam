@@ -17,6 +17,8 @@ on:
       - ".github/enlaces.js"
       - ".github/ficha-socio.js"
       - ".github/leer-hojas.js"
+      - ".github/recorrido-alma.js"
+      - "pedidosya-parse.js"
       - "pedidosya.jsx"
       - "conta-facturas.jsx"
       - "404.html"
@@ -108,6 +110,10 @@ jobs:
       - name: Ficha del socio, libro privado, solo el principal o el robot y nunca salud, religión, política ni banco (dobles)
         # Hub #522: Alma anota lo que cada socio cuenta y lo retoma una vez; Juan lo ve, corrige y borra en Mi.
         run: node .github/ficha-socio.js apps-script
+
+      - name: Recorrido de Alma directo a «insumos & gastos», propiedad por la dirección y solo el principal o el robot (dobles)
+        # Juan, 7-dic-2026: los pedidos que recorre la app de Alma se escriben en la hoja, sin archivo de por medio.
+        run: node .github/recorrido-alma.js .
 
       - name: Leer la hoja con sesión, cada quien lo suyo y la app igual que antes (dobles)
         # 14-nov-2026: la hoja de Mi deja de ser pública; la app la lee por leerHojas y el socio solo recibe lo suyo.

@@ -644,6 +644,23 @@
       if (!hits[clave] || /\s-\s/.test(name)) hits[clave] = name;
     });
     const k = Object.keys(hits);
+    return k.length === 1 ? hits[k[0]] : porUnidad(h, names);
+  }
+  // PedidosYa casi nunca escribe el edificio: pone la calle y, después de «Depto.», el apartamento. Si eso trae un número
+  // de apartamento que SOLO tiene una propiedad registrada, es esa; dos posibles o ninguna: vacía. Nunca se mira la calle.
+  // (La misma regla que apps-script/recorridoalma.js: .github/recorrido-alma.js comprueba que den lo mismo.)
+  function porUnidad(llano, names) {
+    const m = String(llano || "").match(/\bdepto\b\.?(.*)$/); if (!m) return "";
+    const fichas = m[1].split(/[^a-z0-9]+/).filter(Boolean), hits = {};
+    (names || []).forEach(name => {
+      const parts = String(name).split(/\s*-\s*/).map(x => llanoR(x).replace(/[^a-z0-9]/g, "")).filter(Boolean);
+      if (parts.length < 2) return;
+      const unidad = parts[parts.length - 1];
+      if (unidad.length < 2 || !/\d/.test(unidad) || fichas.indexOf(unidad) < 0) return;
+      const clave = parts.join("-");
+      if (!hits[clave] || /\s-\s/.test(name)) hits[clave] = name;
+    });
+    const k = Object.keys(hits);
     return k.length === 1 ? hits[k[0]] : "";
   }
   function parseRecorrido(text, names) {
