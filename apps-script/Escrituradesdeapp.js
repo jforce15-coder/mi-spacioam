@@ -72,6 +72,8 @@ function doPostReal_(e) {
     if (body.action === "acortar") return sa_json(acortarEnlace_(body, __ses));
     /* Ficha del socio (Hub #522, fichasocio.js): solo el administrador principal (su sesión) o el robot (el Hub). */
     if (body.action === "fichaSocio") return sa_json(fichaSocioOp_(body, __ses));
+    /* Recorrido de Alma directo a «insumos & gastos» (recorridoalma.js, 7-dic-2026): el principal o el robot (el Hub). */
+    if (body.action === "recorridoAlma") return sa_json(recorridoAlmaOp_(body, __ses));
     /* Leer la hoja (leerhojas.js, 14-nov-2026): la hoja ya no es pública; la app la lee aquí con su sesión y cada
        quien recibe solo lo suyo (el socio, sus propiedades; el administrador y el contador, todo). */
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));

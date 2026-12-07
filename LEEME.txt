@@ -40,3 +40,12 @@ propiedad, acción, fee, motivo, quién, depósito antes y después) y, si el me
 actualiza solo esa fila de Resumenconsolidado. El cálculo (calcularResumenMensual) lo busca en ese mes exacto: el mes
 siguiente el fee se cobra normal. «Devolver» lo deshace (también queda en la bitácora). Ya no hace falta agregar un
 «otro ingreso» para netear el fee. La bitácora se ve abajo de la tabla. Prueba: node .github/fee-exonerado.js
+
+REGLA — Recorrido de Alma directo a «insumos & gastos» (7-dic-2026)
+===================================================================
+La app de Alma recorre «Mis pedidos» de PedidosYa y, al terminar, el Hub entrega los pedidos aquí (acción recorridoAlma,
+apps-script/recorridoalma.js; solo el administrador principal o el robot). Una fila por pedido: mes, fecha, valor, su
+enlace y la propiedad COMO ESTÁ EN SETUP. La propiedad sale de la dirección de entrega: edificio + número, o el número que
+va después de «Depto.» si solo una propiedad registrada lo tiene. Con duda (dos propiedades con ese número, o ninguno),
+la fila va sin propiedad y con su enlace para revisarla. Nunca duplica: sa_appendInsumos reconoce el orderId.
+Gastos → «Recorrido de Alma» (pedidosya-parse.js) usa la misma regla. Prueba: node .github/recorrido-alma.js .
