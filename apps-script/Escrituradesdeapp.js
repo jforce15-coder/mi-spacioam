@@ -163,7 +163,8 @@ function doPostReal_(e) {
 // Guarda la llave UNA vez desde el editor: Proyecto > Configuracion >
 // Propiedades del script  ->  ANTHROPIC_API_KEY = sk-ant-...
 // (o ejecuta sa_guardarLlaveAnthropic() con la llave pegada abajo)
-var SA_OCR_MODEL = "claude-3-5-haiku-latest";
+/* 8-dic-2026: claude-3-5-haiku-latest ya no existe (la API respondía 404 y el OCR de facturas no leía nada). */
+var SA_OCR_MODEL = "claude-haiku-5-5";
 var SA_OCR_MAX_BYTES = 3800000; // ~3.8 MB de base64; arriba de eso pedimos otra foto
 
 function sa_guardarLlaveAnthropic() {
