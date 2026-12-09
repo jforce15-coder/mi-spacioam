@@ -64,7 +64,8 @@ const HospitableSync = ({ lang }) => {
       <button type="button" className={"sa-hsp-btn" + (busy ? " busy" : "")} onClick={run} disabled={busy} aria-label={tr("Actualizar datos", "Refresh data")}>
         <Icon name="refresh" size={16} stroke="currentColor" />
       </button>
-      <span className="sa-hsp-txt" style={tone}>{label}</span>
+      {/* En el teléfono el texto solo sale cuando dice algo (actualizando, listo o el error): antes el error quedaba oculto y el botón «no hacía nada». */}
+      <span className={"sa-hsp-txt" + (st && st.state ? "" : " quiet")} style={tone}>{label}</span>
     </div>
   );
 };

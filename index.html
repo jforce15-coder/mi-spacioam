@@ -92,7 +92,7 @@
     .sa-exp-acts { gap: 6px !important; }
   }
   .sa-hsp-txt { font-family: var(--sans); font-size: 10px; letter-spacing: 0.08em; color: var(--fg-muted); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-  @media (max-width: 759px) { .sa-hsp-txt { display: none; } }
+  @media (max-width: 759px) { .sa-hsp-txt { max-width: 132px; } .sa-hsp-txt.quiet { display: none; } }
   .sa-avatar { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--ink-08); background: var(--beige-soft);
     color: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; cursor: pointer;
     display: flex; align-items: center; justify-content: center; transition: box-shadow .18s var(--ease); }
@@ -504,7 +504,7 @@
   <script type="text/x-mi-jsx" src="login.jsx?v=20261031mov"></script>
   <script type="text/x-mi-jsx" src="pedidosya-ui.jsx?v=20261008"></script>
   <script type="text/x-mi-jsx" src="pedidosya.jsx?v=20261207rec"></script>
-  <script type="text/x-mi-jsx" src="dashboard.jsx?v=20260943"></script>
+  <script type="text/x-mi-jsx" src="dashboard.jsx?v=20261209hsp"></script>
   <script type="text/x-mi-jsx" src="sections.jsx?v=20261130toque"></script>
   <script type="text/x-mi-jsx" src="retencion-batch.jsx?v=20261014"></script>
   <script type="text/x-mi-jsx" src="conta.jsx?v=20261118cal"></script>
