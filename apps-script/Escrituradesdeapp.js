@@ -76,6 +76,8 @@ function doPostReal_(e) {
     if (body.action === "recorridoAlma") return sa_json(recorridoAlmaOp_(body, __ses));
     /* Actualizar las reservas desde el Hub (hospitablerobot.js, 9-dic-2026): el principal o el robot. */
     if (body.action === "hospitableRobot") return sa_json(hospitableRobotOp_(body, __ses));
+    /* El fee que no se cobra anotado como gasto (correccionfee.js, 17-dic-2026): buscarlo y corregirlo. El principal o el robot. */
+    if (body.action === "correccionFee") return sa_json(correccionFeeOp_(body, __ses));
     /* Leer la hoja (leerhojas.js, 14-nov-2026): la hoja ya no es pública; la app la lee aquí con su sesión y cada
        quien recibe solo lo suyo (el socio, sus propiedades; el administrador y el contador, todo). */
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));
@@ -424,6 +426,7 @@ function sa_appendInsumos(ss, body) {
   if (!sh) return { ok: false, error: "No existe la hoja '" + SA_TAB_INSUMOS + "'" };
   var rows = body.rows || [];
   if (!rows.length) return { ok: true, added: 0, skipped: 0 };
+  for (var ng = 0; ng < rows.length; ng++) { var neg = cfNegarGasto_(rows[ng]); if (neg) return { ok: false, error: neg, code: "fee_como_gasto" }; }   // correccionfee.js
 
   // asegura columnas auxiliares al final del encabezado.
   // "tag" va PRIMERO para que, en una hoja con A..F (Mes..Comentario),
@@ -609,6 +612,8 @@ function sa_updateInsumo(ss, body) {
 
   var f = sa_insumoVerificado_(sh, body);
   if (f.error) return { ok: false, error: f.error, code: f.code || "" };
+  var neg = cfNegarGasto_({ categoria: body.categoria, Comentario: body.Comentario });   // correccionfee.js
+  if (neg && body.Comentario !== undefined) return { ok: false, error: neg, code: "fee_como_gasto" };
   var width = sh.getLastColumn();
   var rowVals = sh.getRange(f.row, 1, 1, width).getValues();
   var B = sa_batch_(sh, [rowVals[0]]);                 // índice local: fila 1 = f.row
