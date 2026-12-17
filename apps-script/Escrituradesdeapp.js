@@ -426,7 +426,7 @@ function sa_appendInsumos(ss, body) {
   if (!sh) return { ok: false, error: "No existe la hoja '" + SA_TAB_INSUMOS + "'" };
   var rows = body.rows || [];
   if (!rows.length) return { ok: true, added: 0, skipped: 0 };
-  for (var ng = 0; ng < rows.length; ng++) { var neg = cfNegarGasto_(rows[ng]); if (neg) return { ok: false, error: neg, code: "fee_como_gasto" }; }   // correccionfee.js
+  for (var ng = 0; ng < rows.length; ng++) { var neg = typeof cfNegarGasto_ === "function" && cfNegarGasto_(rows[ng]); if (neg) return { ok: false, error: neg, code: "fee_como_gasto" }; }   // correccionfee.js
 
   // asegura columnas auxiliares al final del encabezado.
   // "tag" va PRIMERO para que, en una hoja con A..F (Mes..Comentario),
@@ -612,7 +612,7 @@ function sa_updateInsumo(ss, body) {
 
   var f = sa_insumoVerificado_(sh, body);
   if (f.error) return { ok: false, error: f.error, code: f.code || "" };
-  var neg = cfNegarGasto_({ categoria: body.categoria, Comentario: body.Comentario });   // correccionfee.js
+  var neg = typeof cfNegarGasto_ === "function" && cfNegarGasto_({ categoria: body.categoria, Comentario: body.Comentario });   // correccionfee.js
   if (neg && body.Comentario !== undefined) return { ok: false, error: neg, code: "fee_como_gasto" };
   var width = sh.getLastColumn();
   var rowVals = sh.getRange(f.row, 1, 1, width).getValues();
