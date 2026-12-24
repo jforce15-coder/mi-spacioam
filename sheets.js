@@ -569,6 +569,8 @@
     // opts.timeout (ms): corta la espera si Apps Script no responde (Safari/iPad
     // a veces deja el fetch colgado tras el redirect) → { ok:false, timeout:true }.
     async post(action, payload, opts) {
+      /* Con la copia de la última vez en pantalla (SpacioCopia) no se escribe ni se pide nada más que la hoja fresca. */
+      if (window.SpacioData && window.SpacioData.copia && action !== "leerHojas") return { ok: false, offline: true, copia: true };
       if (!this.url()) return { ok: false, offline: true };
       // nunca sin límite: toda escritura corta a los 60 s si el servidor no contesta
       const ms = (opts && opts.timeout) || 60000;
@@ -678,6 +680,13 @@
     const pre = lecturaInicial; lecturaInicial = null;
     const r0 = pre ? await pre : null;
     const r = (r0 && r0.ok && r0.tabs) ? r0 : await leerHojas(PESTANAS);
+    const data = await armar(r);
+    window.SpacioData = data;
+    SpacioCopia.guardar(r, data);
+    return data;
+  }
+  /* De las pestañas crudas (de la hoja o de la copia) a los datos de la app. No toca la pantalla. */
+  async function armar(r) {
     const tabla = (name) => objectify((r.tabs[name] || []).map(f => f.map(c => String(c == null ? "" : c))));
     /* Nada en fila (hub ds/velocidad.md, regla 7): las 12 pestañas llegan juntas en una sola llamada.
        Las «best effort» siguen igual: si una falta, queda vacía. */
@@ -756,10 +765,76 @@
       try { const T = await pend(pr); data.rows[tab] = (T.items || []).filter(r => (r["id"] || "").trim()); }
       catch (e) { data.rows[tab] = []; }
     }));
-    window.SpacioData = data;
     window.__sheets = { setup: setup.items.length, resumen: resumen.items.length, db: dbT.items.length, exp: expT.items.length, tc: tcT.items.length, accounts: data.owners.length, files: (data.files || []).length };
     return data;
   }
+
+  /* ---------- la copia de la última vez del socio (hub ds/velocidad.md, regla 8; dic-2026) ----------
+     El socio ve su Resumen al instante, atenuado y con «actualizando…», mientras llega la hoja; nada se puede tocar hasta
+     que lo fresco lo reemplaza (main.jsx). Reglas:
+     · Solo del socio (el servidor ya filtró a lo suyo): nunca del administrador ni del contador, que ven a todos.
+     · Solo las columnas de COLS: sus números por mes, sus propiedades y qué archivos hay. Nunca huéspedes, correos, números
+       de cuenta, contratos, facturas, comentarios ni enlaces de documentos.
+     · Una por persona (la clave lleva el correo de la sesión firmada), 24 h, y se borra al cerrar sesión (SASesion borra
+       sa_foto:*) o si abre otra persona. */
+  const SpacioCopia = {
+    PRE: "sa_foto:mi:1:", TTL: 24 * 3600000, MAX: 1500000,
+    COLS: {
+      "SETUP": ["property_id", "property_name", "Usuario ID", "User email", "SPACIOAMFEE", "iva", "RETENCION", "OTRO INGRESO", "Moneda", "Listing link"],
+      "Resumenconsolidado": ["Usuario ID", "Property_name", "Mes", "Ingreso Bruto", "Ingreso Neto", "Ingreso Neto 2", "Fee Spacio", "Insumos & Gastos",
+        "Reparaciones", "Otros ingresos", "Otros ingresos 2", "Noches", "Ocupación Ajustada", "Ocupación", "Precio Prom", "IVA Total", "IVA Socios",
+        "Host Service Fee", "Cleaning Fee", "Estadías", "Lead Time Prom", "Estadía Prom", "Estadía propietario", "Costo de oportunidad", "Noches propietario"],
+      "DATABASE": ["property_id", "Mes_año", "guest_count"],
+      "Archivos cargados": ["tipo", "scope", "owner", "property_name", "mes", "cargado"],
+      "Depositos cargados": ["Fecha", "monto", "property_name", "categoria"],
+    },
+    socio() {
+      try {
+        const p = window.SASesion && window.SASesion.leer() && window.SASesion.perfilRapido();
+        const rol = p && p.apps && p.apps.mi;
+        return rol && rol !== "admin_principal" && rol !== "contador" ? p : null;
+      } catch (e) { return null; }
+    },
+    clave(p) { return this.PRE + String(p.email || "").trim().toLowerCase(); },
+    limpiar(menos) {
+      try { Object.keys(localStorage).forEach(k => { if (k.indexOf("sa_foto:mi:") === 0 && k !== menos) localStorage.removeItem(k); }); } catch (e) {}
+    },
+    guardar(r, data) {
+      const p = this.socio(); if (!p || !r || !r.filtrado) { this.limpiar(""); return; }
+      try {
+        const k = this.clave(p), tabs = {}, cuentas = {};
+        this.limpiar(k);
+        Object.keys(this.COLS).forEach(t => {
+          const filas = r.tabs[t] || [], head = (filas[0] || []).map(h => String(h == null ? "" : h).trim());
+          const ix = this.COLS[t].map(c => head.indexOf(c)).filter(i => i >= 0), mail = head.indexOf("User email");
+          tabs[t] = filas.map((f, n) => ix.map(i => {
+            const v = String(f[i] == null ? "" : f[i]);
+            if (t !== "SETUP" || !n || i !== mail || !v) return v;
+            /* El correo solo agrupa los códigos de una misma cuenta: se cambia por un número. */
+            const m = v.trim().toLowerCase(); return cuentas[m] || (cuentas[m] = "cuenta" + (Object.keys(cuentas).length + 1));
+          }));
+        });
+        const o = data.fromProfile(p);
+        const s = JSON.stringify({ at: Date.now(), code: o.code, nombre: o.name || "", tabs: tabs, extra: r.extra || {} });
+        if (!o.props.length || s.length > this.MAX) localStorage.removeItem(k); else localStorage.setItem(k, s);
+      } catch (e) {}
+    },
+    /* Pone la copia en SpacioData y devuelve { owner, at }; null si no hay, venció o ya llegó lo fresco. */
+    async montar() {
+      const p = this.socio(); this.limpiar(p ? this.clave(p) : ""); if (!p) return null;
+      try {
+        const c = JSON.parse(localStorage.getItem(this.clave(p)) || "null");
+        if (!c || !c.tabs || !(Date.now() - c.at < this.TTL)) return null;
+        const data = await armar({ tabs: c.tabs, filtrado: true, extra: c.extra });
+        const o = data.owners.find(x => x.code === c.code);
+        if (!o || !o.props.length || (window.SpacioData && !window.SpacioData.copia)) return null;
+        data.copia = true; window.SpacioData = data;
+        return { owner: Object.assign({}, o, { name: c.nombre || o.name, email: p.email, avatar: p.foto || "" }), at: c.at };
+      } catch (e) { return null; }
+    },
+    quitar() { if (window.SpacioData && window.SpacioData.copia) window.SpacioData = undefined; },
+  };
+  window.SpacioCopia = SpacioCopia;
 
   window.SpacioLoad = load;
   window.SPACIO_RATE = GTQ_RATE;
