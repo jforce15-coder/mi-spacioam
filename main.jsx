@@ -422,7 +422,10 @@
           setState("ready");
         })
           .catch((e) => {
-            if (window.SpacioCopia) SpacioCopia.quitar();
+            if (window.SpacioCopia) {
+              SpacioCopia.quitar();
+              if (/unauthorized|session|clave/i.test(String((e && (e.message || e.error || e)) || "")) || !(window.SASesion && window.SASesion.leer())) SpacioCopia.limpiar("");   // sin acceso, tampoco queda guardada
+            }
             setCopia(null);
             console.error("Sheet load failed", e);
             /* Sesión vencida o inválida (sa-sesion ya la borró): se muestra el inicio de sesión en vez del error. */
