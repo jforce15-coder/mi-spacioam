@@ -182,9 +182,11 @@ function useListingPhoto(property) {
 }
 
 // ---- Hero property block ----
+const HERO_PREVIA = "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAADwAgCdASoUAA0APu1iqU2ppaOiMAgBMB2JZwCw7DLxQAD+747PY9BvFfuWnQPfBgrj98lKgAA=";
 const HeroPhoto = ({ property }) => {
   const photo = useListingPhoto(property);
-  return <img src={photo} alt={property.name} className="sa-hero-img"
+  /* La previa borrosa de la foto de relleno llega con el código: nunca un hueco vacío mientras baja (hub ds/velocidad.md, regla 3). */
+  return <img src={photo} alt={property.name} className="sa-hero-img" style={{ background: "#F5F3F0 center/cover no-repeat url(" + HERO_PREVIA + ")" }}
     onError={(e) => { if (!e.target.dataset.fb) { e.target.dataset.fb = "1"; e.target.src = "property-placeholder.jpg"; } }} />;
 };
 const Hero = ({ property, isAll, propsCount, periodText, contextLine, t, lang }) => (

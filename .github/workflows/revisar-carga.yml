@@ -24,3 +24,6 @@ jobs:
 
       - name: Mi abre sin librerías pesadas y cada uso las pide
         run: node .github/carga-perezosa.js .
+
+      - name: La copia de la última vez del socio no guarda nada sensible
+        run: node .github/copia-socio.js .
