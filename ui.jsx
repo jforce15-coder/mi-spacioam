@@ -312,12 +312,12 @@ const FitText = ({ children, maxPx = 46, minPx = 20, weight = 600, color = "var(
 };
 
 const KpiCard = ({ label, value, help, trend, accent = false, big = false, spark, onInfo }) => (
-  <Card pad={big ? 26 : 20} style={{ display: "flex", flexDirection: "column", gap: 0, position: "relative", minHeight: big ? 150 : 120 }}>
+  <Card pad={20} style={{ display: "flex", flexDirection: "column", gap: 0, position: "relative", minHeight: big ? 150 : 120 }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
       <span style={{ fontFamily: "var(--sans)", fontSize: 11, fontWeight: 500, letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--fg-muted)" }}>{label}</span>
       {accent && <Sparkle size={12} color="var(--peach)" />}
     </div>
-    <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: big ? 16 : 12 }}>
+    <div className="sa-kpi-fila" style={{ marginTop: big ? 16 : 12 }}>
       <FitText maxPx={big ? 46 : 32} minPx={big ? 22 : 18}>{value}</FitText>
       {trend != null && <Trend value={trend} />}
     </div>
