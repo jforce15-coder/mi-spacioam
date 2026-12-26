@@ -5,15 +5,19 @@
 (function () {
   "use strict";
   function pct(v) { return Math.round(v * 100) + "%"; }
+  /* Se compara lo que se lee (el % redondeado): con 76% y 76% no se dice «por encima» (ronda de Mi, dic-2026). */
+  function vsProm(occ, avg) { const a = Math.round(occ * 100), b = Math.round(avg * 100); return a > b ? 1 : a < b ? -1 : 0; }
 
   window.SpacioInsights = {
     hero(lang, cur, hist) {
       const occ = cur.ocupacionAjustada, avg = hist.avgOcc;
-      const up = occ >= avg;
+      const v = vsProm(occ, avg);
       if (lang === "es") {
-        return `Ocupación del ${pct(occ)}, ${up ? "por encima del" : "por debajo del"} promedio histórico de ${pct(avg)} de la propiedad.`;
+        if (!v) return `Ocupación del ${pct(occ)}, igual al promedio histórico de la propiedad.`;
+        return `Ocupación del ${pct(occ)}, ${v > 0 ? "por encima del" : "por debajo del"} promedio histórico de ${pct(avg)} de la propiedad.`;
       }
-      return `Occupancy of ${pct(occ)}, ${up ? "above" : "below"} the property's historical average of ${pct(avg)}.`;
+      if (!v) return `Occupancy of ${pct(occ)}, in line with the property's historical average.`;
+      return `Occupancy of ${pct(occ)}, ${v > 0 ? "above" : "below"} the property's historical average of ${pct(avg)}.`;
     },
     netContext(lang, cur, prev, money) {
       const d = prev ? (cur.ingresoNeto - prev.ingresoNeto) : null;
@@ -54,11 +58,13 @@
       };
     },
     occContext(lang, cur, hist) {
-      const up = cur.ocupacionAjustada >= hist.avgOcc;
-      if (lang === "es") return up
+      const v = vsProm(cur.ocupacionAjustada, hist.avgOcc);
+      if (lang === "es") return v > 0
         ? "Por encima del promedio histórico: tu disponibilidad se está aprovechando bien."
+        : !v ? "Igual a tu promedio histórico: un mes estable."
         : "Por debajo del promedio histórico: vale la pena revisar precios o estancias mínimas.";
-      return up
+      if (!v) return "In line with your historical average: a steady month.";
+      return v > 0
         ? "Above the historical average: your availability is being used well."
         : "Below the historical average: worth reviewing pricing or minimum stays.";
     },
