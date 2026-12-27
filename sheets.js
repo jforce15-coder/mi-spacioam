@@ -59,6 +59,12 @@
     }
     return { items: out, head };
   }
+  /* El mes de Contabilidad. Si la hoja lo volvió fecha llega como «1/1/2026»: es el día 1, así que el mes es el otro número. */
+  function mesConta(v) {
+    const iso = v.match(/^(\d{4})[-\/](\d{1,2})(?:[-\/]\d{1,2})?$/), f = v.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/), m = iso ? +iso[2] : f ? (+f[1] === 1 ? +f[2] : +f[1]) : 0;
+    if (!m || m > 12 || (f && +f[1] !== 1 && +f[2] !== 1)) return v;
+    return (iso ? iso[1] : f[3]) + "-" + ("0" + m).slice(-2);
+  }
   function num(v) {
     if (v == null) return 0;
     const s = String(v).replace(/[^0-9.\-]/g, "");
@@ -749,7 +755,7 @@
     try {
       const conT = await pend(conP);
       data.conta = (conT.items || []).map(r => ({
-        ym: (r["ym"] || "").trim(), account: (r["account"] || "").trim(), currency: (r["currency"] || "").trim(),
+        ym: mesConta((r["ym"] || "").trim()), account: (r["account"] || "").trim(), currency: (r["currency"] || "").trim(),
         date: (r["date"] || "").trim(), doc: (r["doc"] || "").trim(), desc: (r["desc"] || "").trim(),
         debit: parseFloat(String(r["debe"] || "").replace(/[^0-9.\-]/g, "")) || 0,
         credit: parseFloat(String(r["haber"] || "").replace(/[^0-9.\-]/g, "")) || 0,

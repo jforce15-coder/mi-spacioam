@@ -168,7 +168,8 @@ function cfEmitCats() {
   const extra = [...new Set(custom.concat(used))].filter(v => !set.has(v));
   return CF_EMIT_BASE.map(c => ({ value: c.value, label: c.value, sub: c.sub, kw: c.kw })).concat(extra.map(v => ({ value: v, label: v, sub: "Agregada" })));
 }
-function cfAddEmitCat(v) { let a = []; try { a = JSON.parse(localStorage.getItem(CF_EMIT_CUSTOM_KEY)) || []; } catch (e) {} if (a.indexOf(v) < 0) { a.push(v); try { localStorage.setItem(CF_EMIT_CUSTOM_KEY, JSON.stringify(a)); } catch (e) {} } }
+function cfAprendio() { if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio(); }   // también a la hoja de Mi (conta-privado.js)
+function cfAddEmitCat(v) { let a = []; try { a = JSON.parse(localStorage.getItem(CF_EMIT_CUSTOM_KEY)) || []; } catch (e) {} if (a.indexOf(v) < 0) { a.push(v); try { localStorage.setItem(CF_EMIT_CUSTOM_KEY, JSON.stringify(a)); } catch (e) {} cfAprendio(); } }
 // sugiere por las descripciones de las líneas
 function cfSuggestEmit(inv) {
   const t = window.SaRows.norm((inv.items || []).map(i => i.desc).join(" ") + " " + (inv.desc || ""));
@@ -324,11 +325,11 @@ function cfBankDebits() {
   ((window.SpacioData && window.SpacioData.conta) || []).forEach(r => push(r, r.ym, r.account, r.currency));
   return out;
 }
-const CF_GROW_KEY = "sa-grow-sheet";
-function cfGrowId() { return (localStorage.getItem(CF_GROW_KEY) || "").trim(); }
-async function cfGrowLoad(sid) {
-  const tab = async (n) => { const r = await fetch("https://docs.google.com/spreadsheets/d/" + sid + "/gviz/tq?tqx=out:csv&sheet=" + encodeURIComponent(n)); const t = await r.text(); if (/<html/i.test(t.slice(0, 200))) throw new Error("La hoja de Grow no es pública (Compartir → cualquier persona con el enlace)."); const rows = cfCSV(t); const h = (rows[0] || []).map(x => x.trim()); return rows.slice(1).filter(r => r.some(c => c && c.trim())).map(r => { const o = {}; h.forEach((k, i) => { o[k] = (r[i] || "").trim(); }); return o; }); };
-  const [facts, asig, proys] = await Promise.all([tab("10_FACTURAS"), tab("11_FACTURA_ASIGNACIONES").catch(() => []), tab("01_PROYECTOS").catch(() => [])]);
+// Las facturas de ejecución de Grow, por el Apps Script de Mi con la sesión (acción otraHoja, apps-script/otrashojas.js)
+async function cfGrowLoad() {
+  const r = await window.SpacioWrite.post("otraHoja", { cual: "grow" });
+  if (!r || !r.ok) throw new Error();
+  const facts = r.pestanas["10_FACTURAS"], asig = r.pestanas["11_FACTURA_ASIGNACIONES"], proys = r.pestanas["01_PROYECTOS"];
   const pBy = {}; proys.forEach(p => { pBy[p.proyecto_id] = p; });
   const aBy = {}; asig.forEach(a => { (aBy[a.factura_id] = aBy[a.factura_id] || []).push(a); });
   const props = ((window.SpacioData && window.SpacioData.propertyList) || []).map(p => ({ name: p.name }));
@@ -579,18 +580,19 @@ function ContaFacturasSection({ lang }) {
   const [bucket, setBucket] = cfUseState("all");
   const [grow, setGrow] = cfUseState(null);
   const [growMsg, setGrowMsg] = cfUseState("");
-  const [growId, setGrowId] = cfUseState(() => cfGrowId());
   const [growOpen, setGrowOpen] = cfUseState(false);
-  const loadGrow = async (sid) => {
-    sid = String(sid || "").trim().replace(/^.*\/d\/([^/]+).*$/, "$1");
-    if (!sid) { setGrow(null); setGrowMsg(""); return; }
-    try { localStorage.setItem(CF_GROW_KEY, sid); } catch (e) {}
+  const loadGrow = async () => {
     setGrowMsg(tr("Leyendo Grow…", "Reading Grow…"));
-    try { const g = await cfGrowLoad(sid); setGrow(g); setGrowMsg(g.length ? tr(g.length + " factura(s) de ejecución en Grow.", g.length + " Grow invoices.") : tr("Grow conectado, pero aún no tiene facturas de ejecución cargadas.", "Grow connected, no execution invoices yet.")); }
-    catch (e) { setGrow(null); setGrowMsg(e.message || tr("No se pudo leer Grow.", "Could not read Grow.")); }
+    try { const g = await cfGrowLoad(); setGrow(g); setGrowMsg(g.length ? tr(g.length + " factura(s) de ejecución en Grow.", g.length + " Grow invoices.") : tr("Grow conectado, pero aún no tiene facturas de ejecución cargadas.", "Grow connected, no execution invoices yet.")); }
+    catch (e) { setGrow(null); setGrowMsg(tr("No pudimos leer Grow. Vuelve a intentar en unos segundos.", "We couldn't read Grow. Try again in a few seconds.")); }
   };
-  cfUseEffect(() => { if (growId) loadGrow(growId); }, []);
+  cfUseEffect(() => { loadGrow(); }, []);
   const [catsTick, setCatsTick] = cfUseState(0);
+  // llegaron las categorías propias que ya estaban guardadas en la hoja de Mi
+  cfUseEffect(() => {
+    const h = () => setCatsTick(t => t + 1);
+    window.addEventListener("sa-conta-aprendido", h); return () => window.removeEventListener("sa-conta-aprendido", h);
+  }, []);
 
   // gastos de "insumos & gastos" que ya traen factura (authProductos / authTarifa)
   cfUseEffect(() => {
@@ -911,10 +913,7 @@ function ContaFacturasSection({ lang }) {
           )}
           {growOpen && (
             <div className="cf-grow">
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input className="lt-in" style={{ flex: 1, minWidth: 220 }} value={growId} onChange={e => setGrowId(e.target.value)} placeholder={tr("ID o enlace de la hoja “Spacio AM · Gestión” de Grow", "Grow sheet ID or link")} />
-                <button className="cf-btn dark" onClick={() => loadGrow(growId)}>{tr("Conectar", "Connect")}</button>
-              </div>
+              <button className="cf-btn ghost" onClick={loadGrow}>{tr("Leer otra vez", "Read again")}</button>
               <span className="cf-auto-s">{growMsg || tr("Se leen 10_FACTURAS y 11_FACTURA_ASIGNACIONES. Cada factura se empareja por número, o por monto y fecha, y hereda la propiedad del proyecto. Mientras Grow no tenga los proyectos anteriores, clasifica el mobiliario a mano con “" + CF_MOB + "”.", "Reads 10_FACTURAS and 11_FACTURA_ASIGNACIONES.")}</span>
             </div>
           )}
@@ -992,7 +991,7 @@ function ContaFacturasSection({ lang }) {
 const LT_MAP_KEY = "sa-lt-map";   // { cuenta|depositante normalizado : property_name }
 const LT_DRAFT_KEY = "sa-lt-draft";
 function ltMap() { try { return JSON.parse(localStorage.getItem(LT_MAP_KEY)) || {}; } catch (e) { return {}; } }
-function ltRemember(d) { const m = ltMap(); [d.cuenta, d.depositante].filter(Boolean).forEach(k => { m[window.SaRows.norm(k)] = d.property_name; }); try { localStorage.setItem(LT_MAP_KEY, JSON.stringify(m)); } catch (e) {} }
+function ltRemember(d) { const m = ltMap(); [d.cuenta, d.depositante].filter(Boolean).forEach(k => { m[window.SaRows.norm(k)] = d.property_name; }); try { localStorage.setItem(LT_MAP_KEY, JSON.stringify(m)); } catch (e) {} cfAprendio(); }
 async function ltPdfText(file) {
   if (!(await window.SpacioLibs.cargar("pdf"))) return "";
   const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
@@ -1011,6 +1010,7 @@ function ContaLongTermSection({ lang }) {
   const [msg, setMsg] = cfUseState("");
   const [drag, setDrag] = cfUseState(false);
   const [zoom, setZoom] = cfUseState(null);
+  const [noAbre, setNoAbre] = cfUseState("");
   const propOptions = cfUseMemo(() => cfPropOptions(), []);
   cfUseEffect(() => { try { localStorage.setItem(LT_DRAFT_KEY, JSON.stringify(deps.map(d => Object.assign({}, d, { url: "" })))); } catch (e) { try { localStorage.setItem(LT_DRAFT_KEY, JSON.stringify(deps.map(d => Object.assign({}, d, { url: "", thumb: "" })))); } catch (e2) {} } }, [deps]);
 
@@ -1054,11 +1054,11 @@ function ContaLongTermSection({ lang }) {
   const save = async () => {
     if (!ready.length) return;
     setBusy("save"); setMsg("");
-    const rows = []; let up = 0, noFile = 0;
+    const rows = []; let up = 0, noFile = 0, noSube = 0;
     for (const d of ready) {
       let url = "", archivo = "";
       const f = files.current[d.id];
-      if (f) { const r = await window.SaRows.uploadToDrive("longterm", f, { property_name: d.property_name, mes: String(d.fecha).slice(0, 7) }); if (r && r.ok) { url = r.url; archivo = r.fileName; up++; } }
+      if (f) { const r = await window.SaRows.uploadToDrive("longterm", f, { property_name: d.property_name, mes: String(d.fecha).slice(0, 7) }); if (r && r.ok) { url = r.url; archivo = r.fileName; up++; } else noSube++; }
       else noFile++;
       ltRemember(d);
       rows.push({ id: d.id, sig: d.sig, fecha: d.fecha, mes: String(d.fecha).slice(0, 7), property_name: d.property_name, monto: +String(d.monto).replace(/[^0-9.]/g, "") || 0, moneda: d.moneda, cuenta: d.cuenta, depositante: d.depositante, comentario: d.comentario, url, archivo });
@@ -1066,7 +1066,7 @@ function ContaLongTermSection({ lang }) {
     const res = await window.SaRows.upsert("Long term", rows);
     setDeps(ds => ds.filter(d => ready.indexOf(d) < 0));
     ready.forEach(d => { delete files.current[d.id]; });
-    setMsg(res.ok ? tr("Listo · " + rows.length + " depósito(s) guardados" + (up ? ", " + up + " comprobante(s) en Drive" : "") + "." + (noFile ? " " + noFile + " sin archivo (se recargó la página antes de guardar)." : "") + (res.local ? " Solo en este navegador: conecta la escritura en Setup." : ""), "Done · " + rows.length + " saved.") : tr("No se pudo escribir en la hoja: " + (res.error || "sin conexión") + ".", "Could not write."));
+    setMsg(res.ok ? tr("Listo · " + rows.length + " depósito(s) guardados" + (up ? ", " + up + " comprobante(s) en Drive" : "") + "." + (noFile ? " " + noFile + " sin archivo (se recargó la página antes de guardar)." : "") + (noSube ? " " + noSube + " comprobante(s) no se guardaron: elimina ese depósito y súbelo otra vez." : "") + (res.local ? " Solo en este navegador: conecta la escritura en Setup." : ""), "Done · " + rows.length + " saved." + (noSube ? " " + noSube + " receipt(s) weren't stored: delete that deposit and upload it again." : "")) : tr("No se pudo escribir en la hoja: " + (res.error || "sin conexión") + ".", "Could not write."));
     setBusy("");
   };
 
@@ -1133,10 +1133,10 @@ function ContaLongTermSection({ lang }) {
               <div className="lt-line" key={r.id}>
                 <span style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.property_name}</span>
                 <span className="m">{cfDay(r.fecha)}</span>
-                <span className="m">{[r.depositante, r.comentario].filter(Boolean).join(" · ") || (r.cuenta ? tr("Cuenta ", "Account ") + r.cuenta : "")}</span>
+                <span className="m">{noAbre === r.id ? <span role="alert" style={{ color: "var(--attention-text)" }}>{tr("No pudimos abrirlo. Intenta otra vez.", "We couldn't open it. Try again.")}</span> : [r.depositante, r.comentario].filter(Boolean).join(" · ") || (r.cuenta ? tr("Cuenta ", "Account ") + r.cuenta : "")}</span>
                 <span className="n">{cfMoney(r.monto, r.moneda)}</span>
                 <span className="lt-act">
-                  {r.url && <a className="cf-eye" href={r.url} target="_blank" rel="noreferrer" title={tr("Ver comprobante", "View receipt")}><Icon name="eye" size={15} stroke="currentColor" /></a>}
+                  {r.url && <button type="button" className="cf-eye" title={tr("Ver comprobante", "View receipt")} aria-label={tr("Ver comprobante", "View receipt")} onClick={async () => { setNoAbre(""); if (!(await window.SpacioFiles.abrirPrivado(r.url))) setNoAbre(r.id); }}><Icon name="eye" size={15} stroke="currentColor" /></button>}
                   <button className="cf-eye" title={tr("Eliminar", "Delete")} onClick={async () => { if (await window.saConfirm(tr("¿Eliminar este depósito?", "Delete this deposit?"))) window.SaRows.remove("Long term", [r.id]); }}><Icon name="trash" size={14} stroke="currentColor" /></button>
                 </span>
               </div>

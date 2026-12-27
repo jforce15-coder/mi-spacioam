@@ -13,12 +13,14 @@ function miLibro_() { return SpreadsheetApp.getActiveSpreadsheet() || Spreadshee
 
 // 2) AUTORIZACIÓN (fase 3, oct 2026): ya no hay llaves ni contraseñas en el código.
 //    · Administrador = sesión firmada del login unificado con rol admin_principal en Mi.
-//    · Subir archivos / facturas / contabilidad = sesión firmada de cualquier usuario con acceso a Mi.
+//    · Escribir en Contabilidad (writeConta) y vincular facturas a gastos (linkFacturas) = solo el administrador, como en
+//      la pantalla (el contador la ve, no la edita).
+//    · Subir archivos = el administrador; un socio, las facturas de sus propiedades (archivosocio.js).
 //    · Robots o integraciones: llave opcional en la propiedad del script MI_ADMIN_TOKEN (no en el código).
 //    Las llaves antiguas (SpacioAM2026!, token de subida y la contraseña de meses cerrados) dejan de valer.
-var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true, linkFacturas: true, writeConta: true };
+var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true };
 // Lecturas que puede pedir cualquier usuario con acceso a Mi (socio, contador o administrador).
-var SA_USER_READ = { leerSetup: true };
+var SA_USER_READ = {};   // ninguna: la hoja se lee por leerHojas, que da a cada quien lo suyo
 
 var SA_VERSION = "2026-11-07a";
 // Acciones de solo lectura: no esperan el candado (una consulta nunca debe fallar
@@ -81,6 +83,15 @@ function doPostReal_(e) {
     /* Leer la hoja (leerhojas.js, 14-nov-2026): la hoja ya no es pública; la app la lee aquí con su sesión y cada
        quien recibe solo lo suyo (el socio, sus propiedades; el administrador y el contador, todo). */
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));
+    /* Contabilidad (contabanco.js): los meses del banco, solo para el administrador principal y el contador. */
+    if (body.action === "contaMeses") return sa_json(contaMesesOp_(body, __ses));
+    /* Lo que Contabilidad y Pedidos Ya leen de otras hojas (otrashojas.js): solo quien ve esas pantallas. */
+    if (body.action === "otraHoja") return sa_json(otraHojaOp_(body, __ses));
+    if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
+    /* Los archivos privados de Contabilidad (archivosocio.js): verlos con su sesión y quitar el enlace a los de antes. */
+    if (body.action === "verArchivoConta") return sa_json(sa_verPrivadoOp_(body, __ses));
+    if (body.action === "cerrarEnlacesConta") return sa_json(sa_cerrarEnlacesOp_(body, __ses));
+    if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
     var llaveRobot = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");
     var esAdmin  = rolMi === "admin_principal" || !!(llaveRobot && body.token === llaveRobot);
@@ -122,7 +133,7 @@ function doPostReal_(e) {
         case "deleteDeposito": out = sa_deleteDeposito(ss, body);break;
         case "updateMoneda":  out = sa_updateMoneda(ss, body);  break;
         case "recalcMonth":   out = sa_recalcMonth(ss, body);   break;
-        case "uploadFile":    out = sa_uploadFile(ss, body);     break;
+        case "uploadFile":    out = sa_subirOp_(ss, body, esAdmin ? null : __ses); break;
         case "writeConta":    out = sa_writeConta(ss, body);     break;
         case "writeContaOpex": out = sa_writeContaOpex(ss, body); break;
         case "deleteContaOpex": out = sa_deleteContaOpex(ss, body); break;
@@ -263,6 +274,10 @@ function sa_json(obj) {
 // llamada por fila (setValues sobre el tramo tocado) en vez de un setValue por
 // celda. 20 conciliaciones × 4 celdas pasaban de ~80 llamadas (20-40 s, y el
 // navegador se rendía) a ~20 llamadas (< 3 s).
+/* Un texto entra a la hoja como texto: con el apóstrofo delante, Google no lo toma como fórmula, y al leerlo no aparece.
+   Números, fechas y sí/no pasan igual, y un número negativo que llega escrito («-5», «-12%») sigue siendo número. */
+function sa_celda_(v) { return typeof v === "string" && /^\s*[=+\-@']/.test(v) && !/^\s*-\d[\d.,]*%?\s*$/.test(v) ? "'" + v : v; }
+function sa_celdas_(filas) { return filas.map(function (f) { return f.map(sa_celda_); }); }
 function sa_batch_(sh, data) {
   var rows = {};
   return {
@@ -271,7 +286,7 @@ function sa_batch_(sh, data) {
       var n = 0;
       Object.keys(rows).forEach(function (rk) {
         var cols = Object.keys(rows[rk]).map(Number), lo = Math.min.apply(null, cols), hi = Math.max.apply(null, cols), r = +rk;
-        sh.getRange(r, lo + 1, 1, hi - lo + 1).setValues([data[r - 1].slice(lo, hi + 1)]); n++;
+        sh.getRange(r, lo + 1, 1, hi - lo + 1).setValues([data[r - 1].slice(lo, hi + 1).map(sa_celda_)]); n++;
       });
       return n;
     }
@@ -286,7 +301,7 @@ function sa_headerMap(sheet) {
 function sa_setIf(sheet, rowIdx0, map, colName, value) {
   if (value === undefined || value === null) return;
   if (map[colName] == null) return;
-  sheet.getRange(rowIdx0 + 1, map[colName] + 1).setValue(value);
+  sheet.getRange(rowIdx0 + 1, map[colName] + 1).setValue(sa_celda_(value));
 }
 function sa_normKey() {
   var parts = [];
@@ -336,7 +351,7 @@ function sa_saveSetupRaw(ss, body) {
         if (key === "property_id") continue;
         if (map[key] == null) continue;
         if (sa_esColClave_(key)) continue;   // las contraseñas no se escriben en SETUP (viven en el login unificado)
-        sh.getRange(r + 1, map[key] + 1).setValue(values[key]);
+        sh.getRange(r + 1, map[key] + 1).setValue(sa_celda_(values[key]));
         n++;
       }
       return { ok: true, updated: pid, cols: n };
@@ -363,7 +378,7 @@ function sa_addProperty(ss, body) {
   put("OTRO INGRESO", row.otroIngreso);
   put("Listing link", row.listing);
   put("secondary user email", sa_normEmails_(row.secondary));
-  sh.appendRow(arr);
+  sh.appendRow(arr.map(sa_celda_));
   return { ok: true, added: arr[map["property_id"]] };
 }
 
@@ -387,10 +402,10 @@ function sa_saveProfile(ss, body) {
   for (var r = 1; r < data.length; r++) {
     var uid = String(data[r][map["Usuario ID"]]).trim();
     if (codes.indexOf(uid) >= 0) {
-      if (body.email != null && body.email !== "")       sh.getRange(r + 1, map["User email"] + 1).setValue(body.email);
+      if (body.email != null && body.email !== "")       sh.getRange(r + 1, map["User email"] + 1).setValue(sa_celda_(body.email));
       // La contraseña ya no se guarda en SETUP: se cambia en el login unificado (SAAuth.setPassword).
       // varios correos secundarios en una sola celda, separados por coma
-      if (body.secondary != null)                        sh.getRange(r + 1, map["secondary user email"] + 1).setValue(sa_normEmails_(body.secondary));
+      if (body.secondary != null)                        sh.getRange(r + 1, map["secondary user email"] + 1).setValue(sa_celda_(sa_normEmails_(body.secondary)));
       n++;
     }
   }
@@ -508,7 +523,7 @@ function sa_appendInsumos(ss, body) {
   }
   B.flush();
   if (toAppend.length) {
-    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(toAppend);
+    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(sa_celdas_(toAppend));
   }
   return { ok: true, added: toAppend.length, skipped: skipped, enriched: Object.keys(enrichedRows).length };
 }
@@ -629,7 +644,7 @@ function sa_updateInsumo(ss, body) {
     var cols = []; ["property_name","valor","categoria","Comentario","tag","orderUrl"].forEach(function (c) { if (f.map[c] != null && body[c] !== undefined) cols.push(f.map[c]); });
     if (!cols.length) return;
     var lo = Math.min.apply(null, cols), hi = Math.max.apply(null, cols);
-    sh.getRange(f.row, lo + 1, 1, hi - lo + 1).setValues([rowVals[0].slice(lo, hi + 1)]);
+    sh.getRange(f.row, lo + 1, 1, hi - lo + 1).setValues([rowVals[0].slice(lo, hi + 1).map(sa_celda_)]);
   })();
   return { ok: true, row: f.row };
 }
@@ -673,7 +688,7 @@ function sa_appendDeposito(ss, body) {
     })(arr);
     toAppend.push(arr);
   }
-  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(toAppend);
+  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(sa_celdas_(toAppend));
   return { ok: true, added: toAppend.length, skipped: skipped };
 }
 
@@ -720,7 +735,7 @@ function sa_updateMoneda(ss, body) {
   for (var r = 1; r < data.length; r++) {
     if (norm(data[r][nameCol]) === want) {
       if (setMon) sh.getRange(r + 1, monCol + 1).setValue(mon);
-      if (cuenta != null && cuenta !== "") sh.getRange(r + 1, ctaCol + 1).setValue(cuenta);
+      if (cuenta != null && cuenta !== "") sh.getRange(r + 1, ctaCol + 1).setValue(sa_celda_(cuenta));
       n++;
     }
   }
@@ -798,32 +813,43 @@ function sa_pushResumenToConsolidado(ss) {
 //    - Reemplaza el archivo anterior del mismo periodo (no duplica).
 //    - Registra/actualiza una fila en SA_FILES_TAB para alimentar las alertas.
 function sa_uploadFile(ss, body) {
-  var kind = (body.kind === "deposito") ? "deposito" : (body.kind === "retencion") ? "retencion" : (body.kind === "soporte") ? "soporte" : (body.kind === "estado-cuenta") ? "estado-cuenta" : (body.kind === "contrato") ? "contrato" : (body.kind === "longterm") ? "longterm" : "factura";
+  var kind = (body.kind === "deposito") ? "deposito" : (body.kind === "retencion") ? "retencion" : (body.kind === "soporte") ? "soporte" : (body.kind === "estado-cuenta") ? "estado-cuenta" : (body.kind === "contrato") ? "contrato" : (body.kind === "longterm") ? "longterm" : (body.kind === "opex") ? "opex" : "factura";
   var scope = (body.scope === "owner") ? "owner" : "property";
   var owner = String(body.owner || "").trim();
   var prop = String(body.property_name || "").trim();
   var account = String(body.account || "").trim();
   var mes = String(body.mes || "").trim();           // "2026-05"
   if (!body.dataBase64) return { ok: false, error: "no file data" };
-  if (kind !== "estado-cuenta") {
+  if (kind === "opex") {   // de un gasto operativo u otro ingreso de Contabilidad: es de la empresa, solo lleva mes
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return { ok: false, error: "el mes va como 2026-05" };
+    scope = "property"; owner = prop = ""; body.multiple = true;
+  } else if (kind !== "estado-cuenta") {
     if (scope === "owner" && !owner) return { ok: false, error: "owner requerido" };
     if (scope === "property" && !prop) return { ok: false, error: "property requerida" };
   } else if (!account) { return { ok: false, error: "account requerida" }; }
 
   // carpetas
-  var root = sa_rootFolder();
-  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : SA_DRIVE_SUPPORT;
-  var kindFolder = sa_getFolder(root, folderName);
-  var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : (scope === "owner" ? ("Socio - " + owner) : prop);
+  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "contrato" ? "Contratos" : SA_DRIVE_SUPPORT;
+  var privado = SA_PRIVADOS_.hasOwnProperty(kind), kindFolder = privado ? sa_carpetaPrivada_(kind) : sa_getFolder(sa_rootFolder(), folderName);   // los de Contabilidad, en su propia carpeta privada (archivosocio.js)
+  var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : kind === "opex" ? mes : (scope === "owner" ? ("Socio - " + owner) : prop);
   var sub = sa_getFolder(kindFolder, sa_safeName(subName));
 
   // blob
   var ext = sa_extFromName(body.fileName) || sa_extFromMime(body.mimeType) || "bin";
-  var baseLabel = kind === "estado-cuenta" ? account : (scope === "owner" ? owner : prop);
+  var baseLabel = kind === "estado-cuenta" ? account : kind === "opex" ? "Gasto operativo" : (scope === "owner" ? owner : prop);
   var fileName = sa_safeName(baseLabel + " - " + mes) + "." + ext;
   var bytes = Utilities.base64Decode(body.dataBase64);
 
-  if (body.multiple) {
+  if (kind === "opex" && body.fid) {
+    // un reintento trae la misma seña: si la primera vez sí se guardó, es ese y no una copia
+    fileName = sa_safeName(baseLabel + " - " + mes + " - " + body.fid) + "." + ext;
+    for (var ya = sub.getFilesByName(fileName); ya.hasNext();) {
+      var previo = ya.next(); if (previo.isTrashed()) continue;
+      if (!sa_soloNuestro_(previo)) return { ok: false, error: "el archivo no quedó privado" };
+      if (!sa_enRegistro_(ss, previo.getUrl(), kind).length) sa_registerFile(ss, { tipo: kind, scope: scope, owner: "", property_name: "", mes: mes, archivo: fileName, url: previo.getUrl(), orderId: "", account: "" }, true);
+      return { ok: true, url: previo.getUrl(), fileName: fileName, folder: sub.getName() };
+    }
+  } else if (body.multiple) {
     // varios archivos por propiedad/mes: NO reemplazar; busca un nombre libre
     // agregando " (2)", " (3)"... para no sobreescribir comprobantes anteriores.
     var stem = sa_safeName(baseLabel + " - " + mes), n = 2;
@@ -835,7 +861,9 @@ function sa_uploadFile(ss, body) {
   }
   var blob = Utilities.newBlob(bytes, body.mimeType || "application/octet-stream", fileName);
   var file = sub.createFile(blob);
-  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  if (privado) {   // se ve desde Mi con la sesión (verArchivoConta en archivosocio.js)
+    if (!sa_soloNuestro_(file)) { file.setTrashed(true); return { ok: false, error: "el archivo no quedó privado" }; }
+  } else try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   var url = file.getUrl();
 
   // registro: si multiple, APPEND (varias filas); si no, upsert (una fila)
@@ -911,8 +939,8 @@ function sa_registerFile(ss, rec, multiple) {
     for (var r = 1; r < data.length; r++) {
       var k = keyOf(data[r][map["tipo"]], data[r][map["scope"]], data[r][map["owner"]], data[r][map["property_name"]], data[r][map["mes"]]);
       if (k === want) {
-        sh.getRange(r + 1, map["archivo"] + 1).setValue(rec.archivo);
-        sh.getRange(r + 1, map["url"] + 1).setValue(rec.url);
+        sh.getRange(r + 1, map["archivo"] + 1).setValue(sa_celda_(rec.archivo));
+        sh.getRange(r + 1, map["url"] + 1).setValue(sa_celda_(rec.url));
         sh.getRange(r + 1, map["cargado"] + 1).setValue(now);
         return;
       }
@@ -925,48 +953,77 @@ function sa_registerFile(ss, rec, multiple) {
   put("archivo", rec.archivo); put("url", rec.url); put("cargado", now);
   put("orderId", rec.orderId || "");
   put("account", rec.account || "");
-  sh.appendRow(arr);
+  sh.appendRow(arr.map(sa_celda_));
 }
 
 // ============================================================
 // Contabilidad: guarda los movimientos clasificados de un estado
 // de cuenta. body: { ym, account, currency, totals, pdf, rows:[
 //   { date, doc, desc, debit, credit, saldo, tt, tag, categoria } ] }
-// Reemplaza las filas previas de ese (ym, account) y reescribe.
+// Reemplaza las filas previas de ese (ym, account) y reescribe, solo
+// si el mes sigue como lo abrió la página: body.base es su huella
+// (contaHuella_; sin ella, como si lo hubiera abierto vacío). Si ya
+// cambió no toca nada y responde { code:"cambio", hoja, version }.
 // ============================================================
 function sa_writeConta(ss, body) {
   var ym = String(body.ym || "").trim();
   var account = String(body.account || "").trim();
   if (!ym || !account) return { ok: false, error: "ym y account requeridos" };
+  var c = sa_contaHoja_(ss), sh = c.sh, map = c.map, zona = ss.getSpreadsheetTimeZone();
+  var hoja = contaVista_(sh, ym, account, zona), version = contaHuella_(hoja);
+  if (version !== String(body.base || "0")) {
+    if (version === contaHuella_(body.rows || [])) return { ok: true, written: 0, ym: ym, account: account, version: version };   // ya había llegado: se perdió la respuesta
+    return { ok: false, code: "cambio", error: "ese mes cambió en la hoja desde que lo abriste; no guardé nada", hoja: hoja, version: version };
+  }
+  // primero lo nuevo y después se borran las filas de antes de este (ym, account): si algo falla, no se pierde el mes
+  var data = sh.getDataRange().getValues(), escritas = sa_contaPoner_(c, body);
+  for (var r = data.length - 1; r >= 1; r--) {
+    if (cbTexto_(data[r][map["ym"]], zona, "yyyy-MM") === ym && String(data[r][map["account"]]).trim() === account) sh.deleteRow(r + 1);
+  }
+  SpreadsheetApp.flush();
+  return { ok: true, written: escritas, ym: ym, account: account, version: contaHuella_(contaVista_(sh, ym, account, zona)) };
+}
+/* Escribe body.rows al final de «Contabilidad»; la usan writeConta y contaAgregar. Las columnas de texto se vuelven de
+   texto antes: así la hoja no convierte lo que diga el banco en fecha, número ni fórmula. */
+var SA_CONTA_TEXTO_ = ["ym", "account", "currency", "date", "doc", "desc", "tt", "tag", "categoria", "factura", "pdf_url"];
+/* La primera fila libre, con lugar para n filas: al final de la hoja se agregan las que falten. */
+function sa_filaLibre_(sh, n) {
+  var desde = sh.getLastRow() + 1, faltan = desde + n - 1 - sh.getMaxRows();
+  if (faltan > 0) sh.insertRowsAfter(sh.getMaxRows(), faltan);
+  return desde;
+}
+function sa_contaPoner_(c, body) {
+  var ancho = c.sh.getLastColumn(), filas = sa_contaFilas_(c.map, ancho, body);
+  if (!filas.length) return 0;
+  var desde = sa_filaLibre_(c.sh, filas.length);
+  SA_CONTA_TEXTO_.forEach(function (n) { c.sh.getRange(desde, c.map[n] + 1, filas.length, 1).setNumberFormat("@"); });
+  var rango = c.sh.getRange(desde, 1, filas.length, ancho); rango.setValues(filas);
+  // por si alguna igual quedó como fórmula: se escribe con apóstrofo, que la hoja siempre lee como texto
+  rango.getFormulas().forEach(function (f, i) { f.forEach(function (x, j) { if (x) c.sh.getRange(desde + i, j + 1).setValue("'" + filas[i][j]); }); });
+  return filas.length;
+}
+/* La pestaña «Contabilidad» con todas sus columnas (la crea si falta). También la usa contaAgregar (contabanco.js). */
+function sa_contaHoja_(ss) {
   var headers = ["ym", "account", "currency", "date", "doc", "desc", "debe", "haber", "saldo", "tt", "tag", "categoria", "factura", "pdf_url", "savedAt"];
   var sh = ss.getSheetByName(SA_CONTA_TAB);
   if (!sh) { sh = ss.insertSheet(SA_CONTA_TAB); sh.getRange(1, 1, 1, headers.length).setValues([headers]); }
   var map = sa_headerMap(sh);
   for (var h = 0; h < headers.length; h++) { if (map[headers[h]] == null) { sh.getRange(1, sh.getLastColumn() + 1).setValue(headers[h]); } }
-  map = sa_headerMap(sh);
-  // borra filas previas de este (ym, account)
-  var data = sh.getDataRange().getValues();
-  for (var r = data.length - 1; r >= 1; r--) {
-    if (String(data[r][map["ym"]]) === ym && String(data[r][map["account"]]) === account) sh.deleteRow(r + 1);
-  }
-  var now = new Date();
-  var rows = body.rows || [];
-  var pdfUrl = (body.pdf && body.pdf.url) || "";
-  var width = sh.getLastColumn();
-  var out = [];
-  for (var i = 0; i < rows.length; i++) {
-    var rw = rows[i]; var arr = []; for (var c = 0; c < width; c++) arr.push("");
+  return { sh: sh, map: sa_headerMap(sh) };
+}
+function sa_contaFilas_(map, width, body) {
+  var now = new Date(), pdfUrl = (body.pdf && body.pdf.url) || "";
+  return (body.rows || []).map(function (rw) {
+    var arr = []; for (var c = 0; c < width; c++) arr.push("");
     function set(col, val) { if (map[col] != null) arr[map[col]] = val; }
-    set("ym", ym); set("account", account); set("currency", body.currency || "");
+    set("ym", String(body.ym).trim()); set("account", String(body.account).trim()); set("currency", body.currency || "");
     set("date", rw.date || ""); set("doc", rw.doc || ""); set("desc", rw.desc || "");
-    set("debe", rw.debit || 0); set("haber", rw.credit || 0); set("saldo", rw.saldo || 0);
+    set("debe", lhNum_(rw.debit)); set("haber", lhNum_(rw.credit)); set("saldo", lhNum_(rw.saldo));
     set("tt", rw.tt || ""); set("tag", rw.tag || ""); set("categoria", rw.categoria || rw.category || "");
     set("factura", rw.factura || "");
     set("pdf_url", pdfUrl); set("savedAt", now);
-    out.push(arr);
-  }
-  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, width).setValues(out);
-  return { ok: true, written: out.length, ym: ym, account: account };
+    return arr;
+  });
 }
 
 
@@ -995,6 +1052,7 @@ function sa_writeContaOpex(ss, body) {
   set("id", id); set("kind", body.kind || "opex"); set("mes", body.ym || ""); set("concepto", body.concepto || "");
   set("categoria", body.categoria || ""); set("monto", body.monto || 0); set("moneda", body.moneda || "GTQ");
   set("url", body.url || ""); set("archivo", body.archivo || ""); set("savedAt", new Date());
+  arr = arr.map(sa_celda_);
   if (rowIdx > 0) sh.getRange(rowIdx, 1, 1, width).setValues([arr]);
   else sh.getRange(sh.getLastRow() + 1, 1, 1, width).setValues([arr]);
   return { ok: true, id: id };
@@ -1026,7 +1084,7 @@ function sa_writeRows(ss, body) {
     var need = SA_ROW_TABS[tab].slice();
     rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (need.indexOf(k) < 0) need.push(k); }); });
     var missing = need.filter(function (h) { return map[h] == null; });
-    if (missing.length) { sh.getRange(1, sh.getLastColumn() + 1, 1, missing.length).setValues([missing]); map = sa_headerMap(sh); }
+    if (missing.length) { sh.getRange(1, sh.getLastColumn() + 1, 1, missing.length).setValues([missing.map(sa_celda_)]); map = sa_headerMap(sh); }
     var width = sh.getLastColumn(), last = sh.getLastRow();
     var data = last > 1 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
     var at = {}; for (var i = 0; i < data.length; i++) { var id0 = String(data[i][map["id"]] || ""); if (id0) at[id0] = i; }
@@ -1039,8 +1097,8 @@ function sa_writeRows(ss, body) {
       Object.keys(r).forEach(function (k) { if (map[k] != null && k !== "savedAt") base[map[k]] = (r[k] == null ? "" : r[k]); });
       if (map["savedAt"] != null) base[map["savedAt"]] = new Date();
     });
-    if (touched && data.length) sh.getRange(2, 1, data.length, width).setValues(data);
-    if (appendRows.length) sh.getRange(last + 1, 1, appendRows.length, width).setValues(appendRows);
+    if (touched && data.length) sh.getRange(2, 1, data.length, width).setValues(sa_celdas_(data));
+    if (appendRows.length) sh.getRange(last + 1, 1, appendRows.length, width).setValues(sa_celdas_(appendRows));
     return { ok: true, added: added, updated: updated };
   } finally { lock.releaseLock(); }
 }
@@ -1328,9 +1386,14 @@ function sa_deleteRows(ss, body) {
 
 function sa_deleteContaOpex(ss, body) {
   var id = String(body.id || "").trim();
+  if (!id) return { ok: false, error: "id requerido" };
   var sh = ss.getSheetByName(SA_OPEX_TAB);
-  if (!sh) return { ok: true, deleted: 0 };
+  var sinPapelera = { ok: false, code: "papelera", error: "Drive no dejó mover el archivo a la papelera" };
+  if (!sh) return sa_gastoArchivoFuera_(ss, body.url, id) < 0 ? sinPapelera : { ok: true, deleted: 0 };
   var map = sa_headerMap(sh); var data = sh.getDataRange().getValues(); var del = 0;
+  // primero su archivo a la papelera: el de su fila o, si la fila no llegó a guardarse, el que dice la página
+  var suya = data.slice(1).filter(function (f) { return String(f[map["id"]]) === id; })[0];
+  if (sa_gastoArchivoFuera_(ss, suya ? suya[map["url"]] : body.url, id) < 0) return sinPapelera;
   for (var r = data.length - 1; r >= 1; r--) { if (String(data[r][map["id"]]) === id) { sh.deleteRow(r + 1); del++; } }
   return { ok: true, deleted: del };
 }
@@ -1411,7 +1474,7 @@ function sa_recurWrite_(R, o) {
     if (h === "propiedades" || h === "terminos") return JSON.stringify(v || []);
     if (h === "aplicados") return (v || []).join(",");
     if ((h === "desde" || h === "hasta") && v) return "'" + v;   // texto, que Sheets no lo vuelva fecha
-    return v == null ? "" : v;
+    return v == null ? "" : sa_celda_(v);
   });
   if (o._row) R.sh.getRange(o._row, 1, 1, row.length).setValues([row]);
   else { R.sh.appendRow(row); o._row = R.sh.getLastRow(); }
@@ -1568,7 +1631,7 @@ function aplicarRecurrentesAutomatico(e) {
 // SETUP sin contraseñas (oct 2026)
 // La pestaña SETUP tenía una columna «Password» con la contraseña de cada socio, y la app la descargaba entera
 // al abrir. Ya nadie la usa (todos entran con el login unificado), así que:
-//  · leerSetup devuelve SETUP sin las columnas de contraseña (la app lee SETUP por aquí).
+//  · leerSetup devuelve SETUP sin las columnas de contraseña; solo para el administrador principal (la app la lee por leerHojas).
 //  · Las escrituras (saveSetupRaw, addProperty, saveProfile) nunca escriben ni borran esa columna.
 //  · La primera lectura vacía la columna en la hoja (sa_quitarClavesDeSetup_), para que tampoco salga por el
 //    lector de hojas ni por la descarga directa. Antes guarda un respaldo en las Propiedades del script:

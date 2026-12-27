@@ -1,0 +1,154 @@
+/* ═══ SUBIR UN ARCHIVO: DE QUIÉN ES Y QUÉ FORMA TIENE ═════════════════════════════════════════════════════════════
+   Acción «uploadFile». Antes de guardar (sa_uploadFile) se revisa aquí:
+   · El administrador (o la llave MI_ADMIN_TOKEN) sube cualquier tipo, de cualquier propiedad.
+   · Un socio o su ayudante sube facturas de lo suyo: una propiedad de su cuenta o su cuenta completa. Lo suyo se busca
+     igual que al leer la hoja (lhSuyo_ en leerhojas.js). El nombre de la propiedad se guarda como está en SETUP, y el de
+     la cuenta sale de su sesión: el que manda la página no cuenta (pudo cambiarlo en «Mi cuenta» sin recargar).
+   · Para todos: PDF o imagen, y datos cortos en una línea.
+   Prueba con dobles: .github/archivos-socio.js.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+var SA_ARCHIVO_TIPOS_ = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", heic: "image/heic", heif: "image/heif", gif: "image/gif", tif: "image/tiff", tiff: "image/tiff", bmp: "image/bmp", avif: "image/avif" };
+
+function sa_subirOp_(ss, body, ses) {   // ses = null: el administrador
+  var b = {}, mal = sa_subirForma_(body, b) || (ses ? sa_subirSuyo_(ss, b, ses) : "");
+  return mal ? { ok: false, error: mal } : sa_uploadFile(ss, b);
+}
+/* Copia a b solo lo que uploadFile usa, con su forma revisada. Devuelve el motivo si algo no va. */
+function sa_subirForma_(body, b) {
+  var campos = ["kind", "scope", "owner", "property_name", "mes", "account", "orderId"];
+  campos.forEach(function (k) { b[k] = String(body[k] == null ? "" : body[k]).trim(); });
+  if (campos.some(function (k) { return b[k].length > 200 || /[\u0000-\u001f]/.test(b[k]); })) return "hay un dato demasiado largo o con saltos de línea";
+  if (typeof body.dataBase64 !== "string" || !body.dataBase64) return "no file data";
+  var mime = String(body.mimeType || "").toLowerCase().split(";")[0].trim(), ext = sa_extFromName(body.fileName);
+  if (!SA_ARCHIVO_TIPOS_.hasOwnProperty(ext)) ext = Object.keys(SA_ARCHIVO_TIPOS_).filter(function (e) { return SA_ARCHIVO_TIPOS_[e] === mime; })[0] || "";
+  var pdf = ext === "pdf" && (mime === "application/x-pdf" || mime === "binary/octet-stream");   // así le dicen al PDF algunos navegadores
+  if (!ext || (mime && !pdf && mime !== "application/octet-stream" && mime !== "application/pdf" && !/^image\/(?!svg)/.test(mime))) return "solo se guardan PDF e imágenes";
+  b.fileName = "archivo." + ext;   // el nombre final lo arma uploadFile: de aquí solo usa la extensión
+  b.mimeType = SA_ARCHIVO_TIPOS_[ext];
+  b.fid = /^[A-Za-z0-9-]{6,60}$/.test(String(body.fid || "")) ? String(body.fid) : "";   // la seña de este intento
+  b.dataBase64 = body.dataBase64; b.multiple = !!body.multiple;
+  return "";
+}
+/* ── Los archivos privados de Contabilidad: no se comparten por enlace. Cada tipo va en su carpeta, y «verArchivoConta» lo entrega a
+   quien dice «ve» (el rol en Mi de su sesión), solo si está en el registro con ese tipo. ── */
+var SA_PRIVADOS_ = {
+  "opex": { ve: ["admin_principal", "contador"], carpeta: "Mi - Gastos de la empresa", prop: "MI_CARPETA_GASTOS" },
+  "estado-cuenta": { ve: ["admin_principal", "contador"], carpeta: "Mi - Estados de cuenta", prop: "MI_CARPETA_ESTADOS" },
+  "longterm": { ve: ["admin_principal"], carpeta: "Mi - Depositos de long term", prop: "MI_CARPETA_LONGTERM" }
+};
+function sa_archivoId_(url) { var m = String(url || "").match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]+)/); return m ? m[1] : ""; }
+/* La carpeta de cada tipo: aparte de la de Mi, para que no hereden a las personas de esa. La crea el servidor en el Drive de la cuenta
+   que publica y recuerda cuál es. Si no se puede abrir es un error, nunca otra carpeta vacía. */
+function sa_carpetaPrivada_(kind) {
+  var t = SA_PRIVADOS_[kind], P = PropertiesService.getScriptProperties(), id = P.getProperty(t.prop), f = null;
+  if (id) { f = DriveApp.getFolderById(id); if (f.isTrashed()) f = null; }
+  if (!f) { f = DriveApp.createFolder(t.carpeta); P.setProperty(t.prop, f.getId()); }
+  if (!sa_soloNuestro_(f)) throw new Error("La carpeta «" + t.carpeta + "» está compartida con alguien más. Déjala solo para la cuenta del Apps Script.");
+  return f;
+}
+/* Deja un archivo o una carpeta sin enlace y responde leyendo cómo quedó: privado y sin nadie más que su dueño. Permission.NONE solo
+   vale junto con Access.ANYONE (documentación de Apps Script); con PRIVATE va VIEW. */
+function sa_soloNuestro_(x) {
+  try { x.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW); } catch (e) {}
+  return sa_esSoloNuestro_(x);
+}
+function sa_esSoloNuestro_(x) {
+  var o = x.getOwner(), mio = o ? o.getEmail() : "";
+  return String(x.getSharingAccess()) === String(DriveApp.Access.PRIVATE) && x.getEditors().concat(x.getViewers()).every(function (u) { return u.getEmail() === mio; });
+}
+/* Las filas del registro (de abajo hacia arriba) de un archivo, de ese tipo. */
+function sa_enRegistro_(ss, url, kind) {
+  var sh = ss.getSheetByName(SA_FILES_TAB), id = sa_archivoId_(url), out = []; if (!sh || !id) return out;
+  var map = sa_headerMap(sh), d = sh.getDataRange().getValues();
+  for (var r = d.length - 1; r >= 1; r--) if (String(d[r][map["tipo"]]) === kind && sa_archivoId_(d[r][map["url"]]) === id) out.push(r + 1);
+  return out;
+}
+function sa_verPrivadoOp_(body, ses) {
+  if (!ses) return { ok: false, error: "session" };
+  var rol = String((ses.apps && ses.apps.mi) || ""), suyos = Object.keys(SA_PRIVADOS_).filter(function (k) { return SA_PRIVADOS_[k].ve.indexOf(rol) >= 0; });
+  if (!suyos.length) return { ok: false, error: "unauthorized" };
+  var ss = SpreadsheetApp.openById(SA_SHEET_ID);
+  if (!suyos.some(function (k) { return sa_enRegistro_(ss, body.url, k).length; })) return { ok: false, code: "sin-registro", error: "ese archivo no está en el registro de Contabilidad" };
+  var f = DriveApp.getFileById(sa_archivoId_(body.url));
+  if (f.isTrashed()) return { ok: false, error: "ese archivo está en la papelera" };
+  if (f.getSize() > 15 * 1024 * 1024) return { ok: false, error: "el archivo es demasiado grande para verlo aquí" };
+  var blob = f.getBlob(), bytes = blob.getBytes();
+  /* la página lo abre con su mismo origen: solo como PDF o imagen; cualquier otra cosa se descarga */
+  var mime = String(blob.getContentType() || "").toLowerCase(); if (!/^(application\/pdf|image\/(?!svg)[\w.+-]+)$/.test(mime)) mime = "application/octet-stream";
+  return { ok: true, nombre: f.getName(), mime: mime, b64: Utilities.base64Encode(bytes) };
+}
+/* Los estados de cuenta y los comprobantes de long term que se subieron antes, cuando se compartían por enlace: quitarles el enlace.
+   Solo el administrador principal (su sesión) o el robot. Sin «aplicar: true» solo cuenta. Responde cifras, nunca nombres ni enlaces.
+   Va por partes, unos 4 minutos por vez: si trae «sigue», se repite con «desde» en ese número. */
+var SA_CERRAR_ = ["estado-cuenta", "longterm"];
+function sa_cerrarEnlacesOp_(body, ses) {
+  if (String((ses && ses.apps && ses.apps.mi) || "") !== "admin_principal" && !esRobot_(body)) return { ok: false, error: "unauthorized" };
+  var sh = SpreadsheetApp.openById(SA_SHEET_ID).getSheetByName(SA_FILES_TAB), aplicar = body.aplicar === true, t0 = Date.now(), tipo = {}, ids = [], tipos = {}, sigue = null;
+  if (sh) {
+    var map = sa_headerMap(sh), d = sh.getDataRange().getValues();
+    for (var r = 1; r < d.length; r++) {
+      var id = sa_archivoId_(d[r][map["url"]]), k = String(d[r][map["tipo"]]); if (!id) continue;
+      if (SA_CERRAR_.indexOf(k) < 0) tipo[id] = "otro";   // si además es de un tipo que abren los socios, no se toca
+      else if (!tipo[id]) { tipo[id] = k; ids.push(id); }
+    }
+  }
+  SA_CERRAR_.forEach(function (k) { tipos[k] = { archivos: 0, con_enlace: 0, cerrados: 0, no_se_pudo: 0, sin_abrir: 0, con_otras_personas: 0 }; });
+  for (var i = Math.max(0, Number(body.desde) || 0); i < ids.length; i++) {
+    if (Date.now() - t0 > 240000) { sigue = i; break; }
+    var n = tipos[tipo[ids[i]]], f = null; if (!n) continue;
+    n.archivos++;
+    try {
+      f = DriveApp.getFileById(ids[i]);
+      if (f.isTrashed()) { n.sin_abrir++; continue; }
+      var solo = sa_esSoloNuestro_(f), abierto = !solo && String(f.getSharingAccess()) !== String(DriveApp.Access.PRIVATE);
+      if (abierto) n.con_enlace++;
+      if (abierto && aplicar) { solo = sa_soloNuestro_(f); abierto = !solo && String(f.getSharingAccess()) !== String(DriveApp.Access.PRIVATE); n[abierto ? "no_se_pudo" : "cerrados"]++; }
+      if (!solo && !abierto) n.con_otras_personas++;   // sin enlace, pero alguien llega por la carpeta o porque se lo compartieron
+    } catch (e) { n[f ? "no_se_pudo" : "sin_abrir"]++; }
+  }
+  return { ok: true, aplicado: aplicar, tipos: tipos, sigue: sigue };
+}
+/* Al quitar un gasto: su archivo, a la papelera de Drive (nunca borrado del todo), y fuera del registro. Si otro gasto usa el mismo
+   archivo, se queda. Si Drive no deja, el gasto tampoco se quita (code «papelera»): la página lo dice y lo vuelve a intentar. */
+function sa_gastoArchivoFuera_(ss, url, id) {
+  var filas = sa_enRegistro_(ss, url, "opex"), fid = sa_archivoId_(url); if (!filas.length) return 0;
+  var sh = ss.getSheetByName(SA_OPEX_TAB), map = sh ? sa_headerMap(sh) : {}, d = sh ? sh.getDataRange().getValues() : [];
+  if (d.slice(1).some(function (f) { return String(f[map["id"]]) !== id && sa_archivoId_(f[map["url"]]) === fid; })) return 0;
+  var file = null; try { file = DriveApp.getFileById(fid); } catch (e) {}   // ya no existe
+  if (file) try { file.setTrashed(true); } catch (e) { return -1; }
+  filas.forEach(function (r) { ss.getSheetByName(SA_FILES_TAB).deleteRow(r); });
+  return 1;
+}
+/* Lo que sube un socio: una factura, con su mes, y de lo suyo. */
+function sa_subirSuyo_(ss, b, ses) {
+  if (String((ses.apps && ses.apps.mi) || "") === "contador" || (b.kind && b.kind !== "factura")) return "unauthorized";
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.mes)) return "el mes va como 2026-05";
+  var setup = lhLeer_(ss, [SA_TAB_SETUP])[SA_TAB_SETUP] || [], s = lhSuyo_(setup, ses);
+  b.kind = "factura"; b.account = b.orderId = "";
+  if (b.scope === "owner") {
+    b.property_name = ""; b.owner = sa_cuentaNombre_(setup, s, sa_cuentaDe_(s, ses, b.owner));
+    return b.owner ? "" : "no encontré tu cuenta; recarga la página";
+  }
+  var nm = lhNorm_(b.property_name);
+  if (!nm || !s.nms[nm]) return "esa propiedad no es tuya";
+  for (var i = 1; i < setup.length; i++) {
+    var nombre = String(setup[i][s.cSetup.nom] || "").trim();
+    if (lhNorm_(nombre) === nm) { b.property_name = nombre; b.owner = sa_cuentaNombre_(setup, s, s.cuentas.filter(function (a) { return a.codes.indexOf(s.primero[nm]) >= 0; })[0]); return ""; }
+  }
+  return "esa propiedad no es tuya";
+}
+/* La cuenta de quien subió. Casi siempre tiene una; si tiene varias, la que dice la página si es suya, y si no, la de su correo. */
+function sa_cuentaDe_(s, ses, dicho) {
+  var correo = String(ses.email || "").trim().toLowerCase(), n = lhNorm_(dicho);
+  return (s.cuentas.length === 1 && s.cuentas[0])
+    || (n && s.cuentas.filter(function (a) { return a.codes.concat(a.email.split("@")[0]).some(function (x) { return lhNorm_(x) === n; }); })[0])
+    || s.cuentas.filter(function (a) { return a.email && a.email === correo; })[0] || null;
+}
+/* Su nombre como lo arma la app (prettyName en sheets.js): el inicio del correo con mayúscula o, sin correo, el código. */
+function sa_cuentaNombre_(setup, s, cuenta) {
+  if (!cuenta) return "";
+  if (cuenta.email.indexOf("@") < 0) return cuenta.codes[0].replace(/_/g, " ");
+  var correo = cuenta.email;   // como está escrito en SETUP, con sus mayúsculas: así cae en la misma carpeta
+  setup.slice(1).some(function (r) { var c = String(r[s.cSetup.mail] || "").trim(); if (c.toLowerCase() !== cuenta.email) return false; correo = c; return true; });
+  return correo.charAt(0).toUpperCase() + correo.split("@")[0].slice(1);
+}

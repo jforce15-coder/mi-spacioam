@@ -114,6 +114,11 @@ const filasDe = (r, t) => (r.tabs[t] || []).slice(1);
   ok(mala.ok === false && /no permitida/.test(mala.error) && !mala.tabs, 'una pestaña que no usa la app (Bitacora): no se entrega');
 }
 
+{ const c = caja(), S = b => c.api(Object.assign({ action: 'leerSetup' }, b));
+  ok([{}, { session: 'hub' }, { session: 'a' }, { session: 'ayu' }, { session: 'conta' }, { robot: 'llave-robot' }].every(b => { const r = S(b); return r.ok === false && !r.csv; }), 'leerSetup: solo el administrador principal');
+  const j = S({ session: 'juan' }); ok(j.ok && /property_name/.test(j.csv) && !/clave-vieja/.test(j.csv), 'leerSetup: al administrador principal le llega sin contraseñas');
+}
+
 /* ── 2 ── el administrador, el contador y el robot: todo */
 { const c = caja(), d = HOJA();
   const juan = c.api({ session: 'juan' }), conta = c.api({ session: 'conta' }), robot = c.api({ robot: 'llave-robot', tabs: ['SETUP'] });
@@ -172,7 +177,7 @@ function app(respuesta) {
   const k = caja();
   k.api({ session: 'juan' }); const g1 = k.llamadas.gviz;
   k.api({ session: 'juan' });
-  ok(g1 === 10 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (10 pestañas por gviz la primera vez —SETUP va directo y «Long term» no existe—, 0 la segunda)');
+  ok(g1 === 9 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (9 pestañas por gviz la primera vez —SETUP y Contabilidad van directo y «Long term» no existe—, 0 la segunda)');
   k.api({ session: 'a' });
   ok(k.llamadas.gviz === g1, 'la lectura del socio también sale de la caché (se filtra después)');
   k.ctx.sa_hojasDirty_(); k.props.SA_HOJAS_STAMP += 'b';   // lo que hace doPost tras escribir (y que no choque con el mismo milisegundo)

@@ -493,11 +493,13 @@ function PyaSatPanel({ lang, imported, addImported, propOptions, sheetExpenses }
   const doManual = async () => {
     if (await linkExpInvs(activeExpObj, selInvs)) { setSel(new Set()); setActiveExp(null); }
   };
+  // el vínculo se ve ya; si la hoja no lo confirmó, se dice
+  const avisoConta = (bien) => { if (!bien) setMsg(tr("El vínculo no llegó a la hoja de Contabilidad. Ábrela para reintentar o elegir.", "The link didn't reach the Accounting sheet. Open it to retry or choose.")); };
   const linkConta = (inv, hit) => {
     const stmt = window.SpacioContaStore && window.SpacioContaStore.getStatement(hit.ym, hit.accId);
     if (!stmt || !stmt.rows[hit.idx]) return false;
     stmt.rows[hit.idx].factura = inv.auth;
-    window.SpacioContaStore.saveStatement(stmt);
+    window.SpacioContaStore.saveStatement(stmt, true).then(avisoConta);
     setManualUsed(prev => { const n = new Set(prev); n.add(inv.id); return n; });
     addImported([inv.auth]);
     setMsg(tr("Factura vinculada al movimiento de contabilidad — gana el link “Ver” en Estados de cuenta.", "Invoice linked to the accounting line."));
@@ -517,7 +519,7 @@ function PyaSatPanel({ lang, imported, addImported, propOptions, sheetExpenses }
             for (let i = 0; i < (s.rows || []).length; i++) {
               const r = s.rows[i];
               if (r.credit > 0 && !r.factura && r.date && dAft(r.date, inv.day) <= 2 && Math.abs(r.credit - inv.total) <= 0.06) {
-                r.factura = inv.auth; window.SpacioContaStore.saveStatement(s); contaOk = true; break outer;
+                r.factura = inv.auth; window.SpacioContaStore.saveStatement(s, true).then(avisoConta); contaOk = true; break outer;
               }
             }
           }
@@ -1399,7 +1401,7 @@ function PyaContaRecon({ lang, invoices, pendingExps, onLinked, onView }) {
         const row = stmt.rows[m.hit.idx];
         if (row && Math.abs((row.debit || 0) - m.hit.r.debit) < 0.01) { row.factura = m.inv.auth; ok++; ids.push(m.inv.id); }
       });
-      window.SpacioContaStore.saveStatement(stmt);
+      window.SpacioContaStore.saveStatement(stmt, true).then(bien => { if (!bien) setMsg(tr("Algunos vínculos no llegaron a la hoja de Contabilidad. Ábrela para reintentar o elegir.", "Some links didn't reach the Accounting sheet. Open it to retry or choose.")); });
     });
     setApplied(prev => { const n = new Set(prev); ids.forEach(id => n.add(id)); return n; });
     onLinked && onLinked(ids);
@@ -2061,7 +2063,7 @@ function PyaReportesPanel({ lang, propOptions, addImported, imported, active }) 
       setReps(all);
       setMsg(tr("Sincronizado · " + all.length + " reporte(s) de mantenimiento desde el 1 de julio 2026.", "Synced · " + all.length + " maintenance report(s) since July 1, 2026."));
     } catch (e) {
-      setMsg(tr("No se pudo leer la hoja de reportes: " + (e && e.message ? e.message : "error") + ". Verifica que esté compartida como “cualquiera con el enlace”.", "Could not read the reports sheet: " + (e && e.message ? e.message : "error") + ". Make sure it is shared as “anyone with the link”."));
+      setMsg(tr("No se pudo leer la hoja de reportes: " + (e && e.message ? e.message : "error") + ". Vuelve a intentar en unos segundos.", "Could not read the reports sheet: " + (e && e.message ? e.message : "error") + ". Try again in a few seconds."));
     }
     setBusy("");
   };
