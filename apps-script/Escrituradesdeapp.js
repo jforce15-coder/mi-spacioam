@@ -274,6 +274,7 @@ function sa_json(obj) {
 /* Un texto entra a la hoja como texto: con el apóstrofo delante, Google no lo toma como fórmula, y al leerlo no aparece.
    Números, fechas y sí/no pasan igual, y un número negativo que llega escrito («-5», «-12%») sigue siendo número. */
 function sa_celda_(v) { return typeof v === "string" && /^\s*[=+\-@']/.test(v) && !/^\s*-\d[\d.,]*%?\s*$/.test(v) ? "'" + v : v; }
+function sa_celdas_(filas) { return filas.map(function (f) { return f.map(sa_celda_); }); }
 function sa_batch_(sh, data) {
   var rows = {};
   return {
@@ -297,7 +298,7 @@ function sa_headerMap(sheet) {
 function sa_setIf(sheet, rowIdx0, map, colName, value) {
   if (value === undefined || value === null) return;
   if (map[colName] == null) return;
-  sheet.getRange(rowIdx0 + 1, map[colName] + 1).setValue(value);
+  sheet.getRange(rowIdx0 + 1, map[colName] + 1).setValue(sa_celda_(value));
 }
 function sa_normKey() {
   var parts = [];
@@ -374,7 +375,7 @@ function sa_addProperty(ss, body) {
   put("OTRO INGRESO", row.otroIngreso);
   put("Listing link", row.listing);
   put("secondary user email", sa_normEmails_(row.secondary));
-  sh.appendRow(arr);
+  sh.appendRow(arr.map(sa_celda_));
   return { ok: true, added: arr[map["property_id"]] };
 }
 
@@ -398,10 +399,10 @@ function sa_saveProfile(ss, body) {
   for (var r = 1; r < data.length; r++) {
     var uid = String(data[r][map["Usuario ID"]]).trim();
     if (codes.indexOf(uid) >= 0) {
-      if (body.email != null && body.email !== "")       sh.getRange(r + 1, map["User email"] + 1).setValue(body.email);
+      if (body.email != null && body.email !== "")       sh.getRange(r + 1, map["User email"] + 1).setValue(sa_celda_(body.email));
       // La contraseña ya no se guarda en SETUP: se cambia en el login unificado (SAAuth.setPassword).
       // varios correos secundarios en una sola celda, separados por coma
-      if (body.secondary != null)                        sh.getRange(r + 1, map["secondary user email"] + 1).setValue(sa_normEmails_(body.secondary));
+      if (body.secondary != null)                        sh.getRange(r + 1, map["secondary user email"] + 1).setValue(sa_celda_(sa_normEmails_(body.secondary)));
       n++;
     }
   }
@@ -519,7 +520,7 @@ function sa_appendInsumos(ss, body) {
   }
   B.flush();
   if (toAppend.length) {
-    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(toAppend);
+    sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(sa_celdas_(toAppend));
   }
   return { ok: true, added: toAppend.length, skipped: skipped, enriched: Object.keys(enrichedRows).length };
 }
@@ -640,7 +641,7 @@ function sa_updateInsumo(ss, body) {
     var cols = []; ["property_name","valor","categoria","Comentario","tag","orderUrl"].forEach(function (c) { if (f.map[c] != null && body[c] !== undefined) cols.push(f.map[c]); });
     if (!cols.length) return;
     var lo = Math.min.apply(null, cols), hi = Math.max.apply(null, cols);
-    sh.getRange(f.row, lo + 1, 1, hi - lo + 1).setValues([rowVals[0].slice(lo, hi + 1)]);
+    sh.getRange(f.row, lo + 1, 1, hi - lo + 1).setValues([rowVals[0].slice(lo, hi + 1).map(sa_celda_)]);
   })();
   return { ok: true, row: f.row };
 }
@@ -684,7 +685,7 @@ function sa_appendDeposito(ss, body) {
     })(arr);
     toAppend.push(arr);
   }
-  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(toAppend);
+  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, width).setValues(sa_celdas_(toAppend));
   return { ok: true, added: toAppend.length, skipped: skipped };
 }
 
@@ -731,7 +732,7 @@ function sa_updateMoneda(ss, body) {
   for (var r = 1; r < data.length; r++) {
     if (norm(data[r][nameCol]) === want) {
       if (setMon) sh.getRange(r + 1, monCol + 1).setValue(mon);
-      if (cuenta != null && cuenta !== "") sh.getRange(r + 1, ctaCol + 1).setValue(cuenta);
+      if (cuenta != null && cuenta !== "") sh.getRange(r + 1, ctaCol + 1).setValue(sa_celda_(cuenta));
       n++;
     }
   }
@@ -943,19 +944,28 @@ function sa_registerFile(ss, rec, multiple) {
 // Contabilidad: guarda los movimientos clasificados de un estado
 // de cuenta. body: { ym, account, currency, totals, pdf, rows:[
 //   { date, doc, desc, debit, credit, saldo, tt, tag, categoria } ] }
-// Reemplaza las filas previas de ese (ym, account) y reescribe.
+// Reemplaza las filas previas de ese (ym, account) y reescribe, solo
+// si el mes sigue como lo abrió la página: body.base es su huella
+// (contaHuella_; sin ella, como si lo hubiera abierto vacío). Si ya
+// cambió no toca nada y responde { code:"cambio", hoja, version }.
 // ============================================================
 function sa_writeConta(ss, body) {
   var ym = String(body.ym || "").trim();
   var account = String(body.account || "").trim();
   if (!ym || !account) return { ok: false, error: "ym y account requeridos" };
   var c = sa_contaHoja_(ss), sh = c.sh, map = c.map, zona = ss.getSpreadsheetTimeZone();
+  var hoja = contaVista_(sh, ym, account, zona), version = contaHuella_(hoja);
+  if (version !== String(body.base || "0")) {
+    if (version === contaHuella_(body.rows || [])) return { ok: true, written: 0, ym: ym, account: account, version: version };   // ya había llegado: se perdió la respuesta
+    return { ok: false, code: "cambio", error: "ese mes cambió en la hoja desde que lo abriste; no guardé nada", hoja: hoja, version: version };
+  }
   // primero lo nuevo y después se borran las filas de antes de este (ym, account): si algo falla, no se pierde el mes
   var data = sh.getDataRange().getValues(), escritas = sa_contaPoner_(c, body);
   for (var r = data.length - 1; r >= 1; r--) {
     if (cbTexto_(data[r][map["ym"]], zona, "yyyy-MM") === ym && String(data[r][map["account"]]).trim() === account) sh.deleteRow(r + 1);
   }
-  return { ok: true, written: escritas, ym: ym, account: account };
+  SpreadsheetApp.flush();
+  return { ok: true, written: escritas, ym: ym, account: account, version: contaHuella_(contaVista_(sh, ym, account, zona)) };
 }
 /* Escribe body.rows al final de «Contabilidad»; la usan writeConta y contaAgregar. Las columnas de texto se vuelven de
    texto antes: así la hoja no convierte lo que diga el banco en fecha, número ni fórmula. */
@@ -1058,7 +1068,7 @@ function sa_writeRows(ss, body) {
     var need = SA_ROW_TABS[tab].slice();
     rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (need.indexOf(k) < 0) need.push(k); }); });
     var missing = need.filter(function (h) { return map[h] == null; });
-    if (missing.length) { sh.getRange(1, sh.getLastColumn() + 1, 1, missing.length).setValues([missing]); map = sa_headerMap(sh); }
+    if (missing.length) { sh.getRange(1, sh.getLastColumn() + 1, 1, missing.length).setValues([missing.map(sa_celda_)]); map = sa_headerMap(sh); }
     var width = sh.getLastColumn(), last = sh.getLastRow();
     var data = last > 1 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
     var at = {}; for (var i = 0; i < data.length; i++) { var id0 = String(data[i][map["id"]] || ""); if (id0) at[id0] = i; }
@@ -1071,8 +1081,8 @@ function sa_writeRows(ss, body) {
       Object.keys(r).forEach(function (k) { if (map[k] != null && k !== "savedAt") base[map[k]] = (r[k] == null ? "" : r[k]); });
       if (map["savedAt"] != null) base[map["savedAt"]] = new Date();
     });
-    if (touched && data.length) sh.getRange(2, 1, data.length, width).setValues(data);
-    if (appendRows.length) sh.getRange(last + 1, 1, appendRows.length, width).setValues(appendRows);
+    if (touched && data.length) sh.getRange(2, 1, data.length, width).setValues(sa_celdas_(data));
+    if (appendRows.length) sh.getRange(last + 1, 1, appendRows.length, width).setValues(sa_celdas_(appendRows));
     return { ok: true, added: added, updated: updated };
   } finally { lock.releaseLock(); }
 }
@@ -1443,7 +1453,7 @@ function sa_recurWrite_(R, o) {
     if (h === "propiedades" || h === "terminos") return JSON.stringify(v || []);
     if (h === "aplicados") return (v || []).join(",");
     if ((h === "desde" || h === "hasta") && v) return "'" + v;   // texto, que Sheets no lo vuelva fecha
-    return v == null ? "" : v;
+    return v == null ? "" : sa_celda_(v);
   });
   if (o._row) R.sh.getRange(o._row, 1, 1, row.length).setValues([row]);
   else { R.sh.appendRow(row); o._row = R.sh.getLastRow(); }

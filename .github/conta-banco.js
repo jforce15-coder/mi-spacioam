@@ -9,7 +9,9 @@
       apartado para su dueño. Lo que Contabilidad aprende vive en la hoja y lo que ya había aquí sube la primera vez sin pisar.
    5. writeConta: solo quien edita Contabilidad en la pantalla.
    6. Ir y volver sin perder ediciones, copias viejas, quitar un estado, textos que parecen fórmula y lo que se lee de otras hojas.
-   7. La página no trae movimientos ni números de cuenta completos, ni baja hojas de Google.
+   7. Un mes guardado que no coincide con el del banco se avisa; un mes que cambió desde que se abrió no se reemplaza, y sin
+      espacio en el navegador nada se da por guardado.
+   8. La página no trae movimientos ni números de cuenta completos, ni baja hojas de Google.
    node .github/conta-banco.js [carpeta] */
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 const RAIZ = path.resolve(process.argv[2] || path.join(__dirname, '..')), AS = path.join(RAIZ, 'apps-script');
@@ -111,11 +113,12 @@ const MAYO = [['2026-05-04', '2001', 'prueba uno', 10, 0, 90], ['2026-05-05', '2
 
 /* ── 3 y 4 ── la app */
 function app(mem, quien, api, datos) {
-  const almacen = new Proxy({ getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } }, { ownKeys: () => Object.keys(mem), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
+  let lleno = false;
+  const almacen = new Proxy({ getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { if (lleno && /-(stmt|vieja)-/.test(k)) throw new Error('QuotaExceededError'); mem[k] = String(v); }, removeItem: k => { delete mem[k]; } }, { ownKeys: () => Object.keys(mem), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
   const pedidos = [], w = { SpacioData: datos, SASesion: { leer: () => quien && 'x', perfilRapido: () => quien || null }, SpacioWrite: { enabled: () => true, post: async (a, b) => { pedidos.push([a, b]); return api ? api(a, b) : { ok: false, error: 'sin red' }; } } };
   const cx = vm.createContext({ window: w, localStorage: almacen, console, Date, JSON, setTimeout, clearTimeout });
   ['conta-privado.js', 'conta-data.js', 'conta-parse.js', 'conta-store.js', 'conta-live2026.js', 'conta-opex.js'].forEach(f => vm.runInContext(leer(f), cx, { filename: f }));
-  return { w, pedidos };
+  return { w, pedidos, lleno: v => { lleno = v; } };
 }
 const ana = { user_id: 'U-ANA', email: 'ana@prueba.test', apps: { mi: 'admin_principal' } }, beto = { user_id: 'U-BETO', email: 'beto@prueba.test', apps: { mi: 'contador' } }, socia = { user_id: 'U-SOCIA', email: 'socia@prueba.test', apps: { mi: 'socio' } };
 const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.test(k)), espera = () => new Promise(r => setTimeout(r, 5));
@@ -236,6 +239,47 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     const vacia = servidor(), m4 = sinMarca(() => {}), x4 = await abrir(m4, vacia); await x4.w.SpacioContaStore.reintentar(); await espera(); ok(!x4.pedidos.some(p => p[0] === 'writeConta') && x4.w.SpacioContaPrivado.sinGuardar() === 1, 'si la hoja no trajo Contabilidad, abrir no reenvía copias viejas');
     x4.w.SpacioContaStore.descartarVieja(x4.w.SpacioContaStore.viejas()[0].clave); ok(x4.w.SpacioContaPrivado.sinGuardar() === 0, 'si la persona se queda con la de la hoja, deja de avisar'); }
 
+  /* Lo guardado frente al mes del banco: avisa, no reemplaza y elige el administrador */
+  { const q = servidor(), CB = { ym: '2026-01', accId: 'op-gtq' }, banco = (await abrir({}, q)).w.SpacioContaLive.getStatement('2026-01', 'op-gtq').rows;
+    const pon = rows => { q.conta.Contabilidad.length = 1; q.api({ action: 'writeConta', session: 'juan', ym: '2026-01', account: 'op-gtq', currency: 'GTQ', rows: rows.map(r => Object.assign({}, r, { categoria: r.category })) }); };
+    const D = x => { const f = x.w.SpacioContaStore.bancoDistinto; return f ? f('2026-01', 'op-gtq') : null; }, fila = i => copia(banco[i]);
+    ok(D(await abrir({}, q)) === null, 'sin nada guardado se ve el mes del banco y no hay nada que avisar');
+    pon([0, 1, 2].map(fila)); ok(D(await abrir({}, q)) === null, 'igual al banco: no avisa');
+    pon([fila(0)]); const m = {}, a = await abrir(m, q), d = D(a);
+    ok(d && d.faltan.length === 2 && !d.sobran.length && igual(d.faltan.map(r => r.desc), [banco[1].desc, banco[2].desc]) && !d.elegido && a.w.SpacioContaStore.bancoDistintos().length === 1, 'guardado 1 de 3 movimientos: avisa que faltan 2 y cuáles');
+    ok(vista(a).length === 1 && !a.pedidos.some(p => p[0] === 'writeConta') && tagsDe(q).length === 1, 'y nada se reemplaza solo');
+    const c = await abrir({}, q, beto); ok(D(c) && D(c).faltan.length === 2, 'el contador también lo ve');
+    a.w.SpacioContaStore.dejarGuardado('2026-01', 'op-gtq'); await a.w.SpacioContaPrivado.sincronizar(); const otra = await abrir({}, q);
+    ok(D(a).elegido && D(otra).elegido && tagsDe(q).length === 1, '«Dejar lo guardado» se recuerda, también en otro navegador, y no toca la hoja');
+    editar(otra, 0, 'Salario'); await espera(); ok(D(otra).elegido, 'editar una etiqueta no vuelve a preguntar');
+    pon([Object.assign(fila(0), { tag: 'Salario' }), Object.assign(fila(1), { debit: 1 })]); const e = await abrir({}, q); ok(D(e) && !D(e).elegido && D(e).faltan.length === 2 && D(e).sobran.length === 1, 'si después cambian los movimientos, vuelve a avisar, con el que sobra');
+    ok(await e.w.SpacioContaStore.usarBanco('2026-01', 'op-gtq') && !D(e).faltan.length && !D(e).sobran.length && igual(tagsDe(q), ['Salario', banco[1].tag, banco[2].tag]), '«Usar la del banco»: entran los que faltaban, sale el que sobraba y la etiqueta puesta a mano se queda');
+    pon([Object.assign(fila(0), { tag: 'Salario', factura: 'F-1' }), fila(1), Object.assign(fila(2), {})]); const g = await abrir({}, q); ok(D(g) && !D(g).faltan.length && !D(g).sobran.length && D(g).etiquetas === 1, 'si solo cambia una etiqueta, lo dice aparte');
+    ok(await g.w.SpacioContaStore.usarBanco('2026-01', 'op-gtq') && tagsDe(q)[0] === banco[0].tag && datos(q).conta[0].factura === 'F-1', 'y al elegir la del banco conserva la factura');
+    const jsx = leer('conta.jsx'); ok(/<ContaDiferencias d=\{d\}/.test(jsx) && /\{isAdmin && <button[^\n]*dejarGuardado/.test(jsx) && /\{isAdmin && <button[^\n]*usarBanco\(d\)/.test(jsx) && /\{isAdmin && boton\(tr\("Usar la del banco"/.test(jsx), 'en la pantalla: el aviso lo ven los dos y los botones, solo el administrador'); }
+
+  /* La hoja cambió desde que se abrió */
+  { const q = servidor(), m1 = {}, a = await abrir(m1, q), b = await abrir({}, q); editar(a, 0, 'Salario'); await espera(); editar(b, 1, 'IMPUESTOS'); await espera();
+    const v = b.w.SpacioContaStore.viejas(); ok(tagsDe(q)[0] === 'Salario' && tagsDe(q)[1] !== 'IMPUESTOS' && v.length === 1 && v[0].cambios.length === 2 && vista(b)[0] === 'Salario' && !b.w.SpacioContaStore.fallidos().length, 'dos personas con el mes abierto: lo del segundo no pisa al primero; ve la de la hoja y lo suyo espera a que elija');
+    editar(b, 2, 'Contabilidad'); await espera(); ok(tagsDe(q)[2] === 'Contabilidad' && tagsDe(q)[0] === 'Salario', 'y puede seguir desde la de la hoja');
+    ok(await b.w.SpacioContaStore.usarVieja(b.w.SpacioContaStore.viejas()[0].clave) && tagsDe(q)[1] === 'IMPUESTOS' && !b.w.SpacioContaStore.viejas().length, 'o usar la suya');
+    editar(b, 0, 'Uno'); await espera(); editar(b, 0, 'Dos'); await espera(); ok(tagsDe(q)[0] === 'Dos', 'varias ediciones seguidas de la misma persona entran sin avisos');
+    const n = q.conta.Contabilidad.length, r = q.api({ action: 'writeConta', session: 'juan', ym: '2026-01', account: 'op-gtq', rows: [MAYO[0]] }); ok(!r.ok && r.code === 'cambio' && r.hoja.length === 3 && q.conta.Contabilidad.length === n, 'una página vieja que no dice de dónde partió no reemplaza un mes que ya tiene movimientos');
+    const real = b.w.SpacioWrite.post; b.w.SpacioWrite.post = async (x, y) => { await real(x, y); return { ok: false, timeout: true }; }; editar(b, 0, 'Tres'); await espera(); b.w.SpacioWrite.post = real; await b.w.SpacioContaStore.reintentar();
+    ok(tagsDe(q)[0] === 'Tres' && !b.w.SpacioContaStore.viejas().length && !b.w.SpacioContaPrivado.esPendiente('sa-conta-stmt-2026-01|op-gtq'), 'si llegó pero se perdió la respuesta, reintentar lo da por guardado');
+    ok(b.w.SpacioContaStore.huella(datos(q).conta) === q.ctx.contaHuella_(q.ctx.contaVista_(q.ctx.SpreadsheetApp.openById(q.ctx.SA_SHEET_ID).getSheetByName('Contabilidad'), '2026-01', 'op-gtq', 'UTC')), 'la página y el servidor sacan la misma huella');
+    const c = await abrir({}, q), d = await abrir({}, q); editar(c, 0, 'Cuatro'); await espera(); await d.w.SpacioContaStore.deleteStatement('2026-01', 'op-gtq'); await espera();
+    ok(tagsDe(q)[0] === 'Cuatro' && d.w.SpacioContaStore.viejas()[0].borrado, 'quitar un mes que cambió: no se quita y se pregunta'); }
+
+  /* El navegador sin espacio */
+  { const q = servidor(), m = {}, a = await abrir(m, q); editar(a, 0, 'Salario'); await espera(); const real = a.w.SpacioWrite.post; a.lleno(true);
+    a.w.SpacioWrite.post = async () => ({ ok: false }); editar(a, 1, 'IMPUESTOS'); await espera(); const f = a.w.SpacioContaStore.fallidos();
+    ok(tagsDe(q)[1] !== 'IMPUESTOS' && f.length === 1 && f[0].soloAqui && a.w.SpacioContaPrivado.sinGuardar() > 0 && vista(a)[1] === 'IMPUESTOS', 'sin espacio y sin red: la edición sigue a la vista, no dice «guardado» y avisa que solo está aquí');
+    a.w.SpacioWrite.post = real; await a.w.SpacioContaStore.reintentar(); ok(igual(tagsDe(q).slice(0, 2), ['Salario', 'IMPUESTOS']) && !a.w.SpacioContaStore.fallidos().length, 'al reintentar llega completa'); a.lleno(false);
+    const k = 'sa-conta-stmt-2026-01|op-gtq', s = JSON.parse(m[k]); delete s.pend; s.rows[0].tag = 'Otro'; const m2 = { 'sa-conta-index': '["2026-01|op-gtq"]', [k]: JSON.stringify(s) }, b = await abrir(m2, q), clave = b.w.SpacioContaStore.viejas()[0].clave, post = b.w.SpacioWrite.post;
+    b.w.SpacioWrite.post = async () => ({ ok: false }); const no = await b.w.SpacioContaStore.usarVieja(clave); ok(no === false && !!m2[clave] && b.w.SpacioContaStore.fallidos().length === 1 && !b.w.SpacioContaStore.viejas().length, '«Usar esta copia» sin respuesta de la hoja: la copia no se borra');
+    b.w.SpacioWrite.post = post; await b.w.SpacioContaStore.reintentar(); ok(tagsDe(q)[0] === 'Otro' && !m2[clave] && !b.w.SpacioContaPrivado.esPendiente('sa-conta-stmt-2026-01|op-gtq'), 'y se borra cuando la hoja confirma'); }
+
   /* Quitar un estado de cuenta */
   { const q = servidor(), m = {}, a = await abrir(m, q); editar(a, 0, 'Salario'); await espera(); const b = await abrir(m, q), real = b.w.SpacioWrite.post; b.w.SpacioWrite.post = async () => ({ ok: false });
     await b.w.SpacioContaStore.deleteStatement('2026-01', 'op-gtq'); await espera();
@@ -252,7 +296,7 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     for (const accion of ['writeConta', 'contaAgregar']) { const q = servidor(); q.api({ action: accion, session: 'juan', ym: '2026-05', account: 'op-gtq', currency: '=5', pdf: { url: '=6' }, rows: [raro], aplicar: true });
       ok(igual(q.conta.Contabilidad[1].slice(0, 14), ['2026-05', 'op-gtq', '=5', '2026-05-04', '0012', '=IMPORTXML(1)', 10, 0, 5, '=1', '=2', '+3', '=4', '=6']), accion + ': cada texto queda tal cual, nunca como fórmula, fecha o número'); }
     const sf = servidor({ sinFormato: true }); sf.api({ action: 'writeConta', session: 'juan', ym: '2026-05', account: 'op-gtq', rows: [raro] }); ok(!/#FORMULA/.test(JSON.stringify(sf.conta.Contabilidad)) && sf.conta.Contabilidad[1][5] === '=IMPORTXML(1)', 'aunque la hoja no respete el formato, ninguna queda como fórmula');
-    const q = servidor(), W = rows => q.api({ action: 'writeConta', session: 'juan', ym: '2026-05', account: 'op-gtq', currency: 'GTQ', rows });
+    const q = servidor(), W = rows => { const z = { action: 'writeConta', session: 'juan', ym: '2026-05', account: 'op-gtq', currency: 'GTQ', rows }; return q.api(Object.assign(z, { base: q.api(z).version })); };
     q.conta.Contabilidad.push([new Date('2026-05-01T00:00:00Z'), 'op-gtq', 'GTQ', new Date('2026-05-04T00:00:00Z'), 2001, 'fila vieja', 10, 0, 90, 'ND', 'Salario'], [new Date('2026-06-01T00:00:00Z'), 'op-gtq', 'GTQ', '', 1, 'otro mes', 1, 0, 1]);
     W(MAYO); ok(q.conta.Contabilidad.length === 5 && !q.conta.Contabilidad.some(f => f[5] === 'fila vieja') && q.conta.Contabilidad.some(f => f[5] === 'otro mes'), 'writeConta reemplaza el mes aunque la hoja lo hubiera vuelto fecha, y no toca otro mes');
     q.ctx.sa_contaFilas_ = () => { throw new Error('se cortó'); }; let r = null; try { r = W([MAYO[0]]); } catch (e) {} ok(q.conta.Contabilidad.length === 5 && !(r && r.ok), 'si falla al escribir, no se pierde lo que había'); }
@@ -269,7 +313,7 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     const m = {}, x = app(m, ana, (a, b) => L(Object.assign({ session: 'juan' }, b))); if (OH.grow.id) { const cx = vm.createContext({ window: Object.assign(x.w, { SpacioData: { propertyList: [] } }), localStorage: { getItem: k => m[k] || null, setItem: (k, y) => { m[k] = y; } }, console }); vm.runInContext(leer('reportes-import.js'), cx); }
     ok(x.w.SpacioReportes && (await x.w.SpacioReportes.sync()).length === 1 && x.pedidos.some(p => p[0] === 'otraHoja'), 'Pedidos Ya pide los reportes por ahí'); }
 
-  /* ── 7 ── */
+  /* ── 8 ── */
   const front = fs.readdirSync(RAIZ).filter(f => /\.(js|jsx|html)$/.test(f)).concat(fs.readdirSync(path.join(RAIZ, 'build')).map(f => 'build/' + f)), servidorJs = fs.readdirSync(AS).map(f => 'apps-script/' + f);
   const malos = (lista, re) => lista.filter(f => re.test(leer(f)));
   const cuentas = malos(front.concat(servidorJs), /\d{6}(6466|6508|6474|6482)(?!\d)/); ok(!cuentas.length, 'ningún número de cuenta completo en el código ' + cuentas.join(' '));

@@ -89,7 +89,7 @@ function ContaUpload({ ym, onSaved, lang, t }) {
   const saveAll = async () => {
     const ready = previews.filter(p => p.accId && p.rows.length);
     if (!ready.length) { setMsg(tr("Asigna una cuenta a cada estado antes de guardar.", "Assign an account to each statement first.")); return; }
-    setBusy(true);
+    setBusy(true); let sinLlegar = 0;
     for (const p of ready) {
       const stmt = { ym: p.ym || ym, accId: p.accId, currency: p.currency, rows: p.rows, totals: p.totals, pdf: { name: p.file.name, url: "" } };
       // subir el PDF original a Drive (best-effort)
@@ -99,10 +99,12 @@ function ContaUpload({ ym, onSaved, lang, t }) {
           if (up && up.url) stmt.pdf.url = up.url;
         }
       } catch (e) {}
-      window.SpacioContaStore.saveStatement(stmt);
+      if (!(await window.SpacioContaStore.saveStatement(stmt, true))) sinLlegar++;
     }
     setBusy(false); setPreviews([]);
-    setMsg(tr(ready.length + " estado(s) guardado(s) y clasificado(s).", ready.length + " statement(s) saved and classified."));
+    setMsg(sinLlegar
+      ? tr(sinLlegar + " de " + ready.length + " estado(s) no llegaron a la hoja. Mira el aviso de arriba.", sinLlegar + " of " + ready.length + " statement(s) didn't reach the sheet. See the notice above.")
+      : tr(ready.length + " estado(s) guardado(s) y clasificado(s).", ready.length + " statement(s) saved and classified."));
     onSaved && onSaved();
   };
 
@@ -300,6 +302,38 @@ function ContaCalendario({ lang }) {
   );
 }
 
+/* Los movimientos que difieren entre lo guardado y el banco: tres a la vista y el resto al tocar. */
+function ContaDiferencias({ d, tr }) {
+  const todos = d.faltan.map(r => [r, tr("falta", "missing")]).concat(d.sobran.map(r => [r, tr("no está en el banco", "not in the bank")]));
+  const fila = ([r, que], i) => <span key={i} style={{ display: "block", marginTop: 4, fontSize: 11.5, overflowWrap: "anywhere" }}>{contaBIDate(r.date)} · {r.desc} · {contaMoney(r.debit || r.credit, (window.SpacioConta.accountById(d.accId) || {}).currency)} · {que}</span>;
+  return (
+    <React.Fragment>
+      {todos.slice(0, 3).map(fila)}
+      {todos.length > 3 && <details style={{ marginTop: 6, fontSize: 11.5 }}><summary style={{ cursor: "pointer", padding: "6px 0" }}>{tr("Ver los demás (", "See the rest (") + (todos.length - 3) + ")"}</summary>{todos.slice(3).map(fila)}</details>}
+    </React.Fragment>
+  );
+}
+/* En una línea discreta: solo cambian etiquetas, ya se eligió dejar lo guardado, u otros meses por revisar. */
+function ContaBancoLineas({ distintos, ym, setYm, isAdmin, usarBanco, dejar, nombre, tr }) {
+  const est = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, margin: "0 0 14px", fontSize: 11.5, color: "var(--fg-muted)" };
+  const boton = (txt, f) => <button type="button" onClick={f} style={{ border: 0, background: "none", padding: "8px 2px", font: "inherit", color: "var(--ink)", textDecoration: "underline", cursor: "pointer" }}>{txt}</button>;
+  const n = d => d.faltan.length + d.sobran.length;
+  const deEste = distintos.filter(d => d.ym === ym && (n(d) ? d.elegido : !d.elegido));
+  const otros = [...new Set(distintos.filter(d => d.ym !== ym && n(d) && !d.elegido).map(d => d.ym))];
+  return (
+    <React.Fragment>
+      {deEste.map(d => (
+        <p key={d.accId} style={est}>
+          <span>{nombre(d)}: {n(d) ? tr("se dejó lo guardado; el banco difiere en " + n(d) + " movimiento(s).", "kept what's saved; the bank differs in " + n(d) + " line(s).") : tr("el banco trae " + d.etiquetas + " etiqueta(s) distintas.", "the bank has " + d.etiquetas + " different tag(s).")}</span>
+          {isAdmin && !n(d) && boton(tr("Dejar lo guardado", "Keep what's saved"), () => dejar(d))}
+          {isAdmin && boton(tr("Usar la del banco", "Use the bank's"), () => usarBanco(d))}
+        </p>
+      ))}
+      {otros.length > 0 && <p style={est}><span>{tr("Tampoco coinciden con el banco:", "Also different from the bank:")}</span>{otros.map(m => <React.Fragment key={m}>{boton(contaMonthLabel(m), () => setYm(m))}</React.Fragment>)}</p>}
+    </React.Fragment>
+  );
+}
+
 function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fmt, allProps }) {
   const tr = (es, en) => (lang === "es" ? es : en);
   const [tick, setTick] = useState(0);
@@ -321,7 +355,16 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
   const viejas = isAdmin ? window.SpacioContaStore.viejas() : [];
   const nombreEstado = (s) => contaMonthLabel(s.ym) + " · " + ((window.SpacioConta.accountById(s.accId) || {}).name || s.accId);
   const usarVieja = async (v) => {
-    if (await window.saConfirm({ title: tr("¿Guardar la copia de este navegador?", "Save this browser's copy?"), body: tr("Reemplaza lo que la hoja tiene de ", "It replaces what the sheet has for ") + nombreEstado(v) + ".", label: tr("Mantén para guardar", "Hold to save"), icon: "upload", danger: true, es: lang === "es" })) { window.SpacioContaStore.usarVieja(v.clave); reload(); }
+    if (await window.saConfirm({ title: v.borrado ? tr("¿Quitar el estado de cuenta?", "Remove the statement?") : tr("¿Guardar la copia de este navegador?", "Save this browser's copy?"), body: (v.borrado ? tr("Quita de la hoja lo que hay ahora de ", "It removes what the sheet now has for ") : tr("Reemplaza lo que la hoja tiene de ", "It replaces what the sheet has for ")) + nombreEstado(v) + ".", label: tr("Mantén para guardar", "Hold to save"), icon: "upload", danger: true, es: lang === "es" })) { window.SpacioContaStore.usarVieja(v.clave); reload(); }
+  };
+  /* Lo guardado frente al mes del banco: se avisa a quien ve Contabilidad y elige el administrador (conta-store.js). */
+  const distintos = useMemo(() => window.SpacioContaStore.bancoDistintos(), [tick]);
+  const usarBanco = async (d) => {
+    const soloEtiquetas = !d.faltan.length && !d.sobran.length;
+    if (await window.saConfirm({ title: tr("¿Usar la versión del banco?", "Use the bank's version?"), label: tr("Mantén para usarla", "Hold to use it"), icon: "download", danger: true, es: lang === "es",
+      body: nombreEstado(d) + ": " + (soloEtiquetas
+        ? tr("cambia " + d.etiquetas + " etiqueta(s) por las del banco.", "changes " + d.etiquetas + " tag(s) to the bank's.")
+        : tr("agrega " + d.faltan.length + " y quita " + d.sobran.length + " movimiento(s). Los demás conservan su etiqueta.", "adds " + d.faltan.length + " and removes " + d.sobran.length + " line(s). The rest keep their tag.")) })) { window.SpacioContaStore.usarBanco(d.ym, d.accId).then(reload); reload(); }
   };
   const avisoMeses = !liveBusy && window.SpacioContaLive ? window.SpacioContaLive.aviso() : null;
   const months = useMemo(() => {
@@ -467,7 +510,7 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
       {fallidos.length > 0 && (
         <div className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center" }}>
           <Icon name="alert" size={18} stroke="var(--peach)" />
-          <span style={{ flex: 1 }}>{fallidos.map(s => (s.borrado ? tr("No se pudo quitar de la hoja: ", "Couldn't remove from the sheet: ") : tr("No se pudo guardar en la hoja: ", "Couldn't save to the sheet: ")) + nombreEstado(s) + ".").join(" ")} {tr("Queda pendiente.", "It stays pending.")}</span>
+          <span style={{ flex: 1 }}>{fallidos.map(s => (s.borrado ? tr("No se pudo quitar de la hoja: ", "Couldn't remove from the sheet: ") : tr("No se pudo guardar en la hoja: ", "Couldn't save to the sheet: ")) + nombreEstado(s) + ".").join(" ")} {fallidos.some(s => s.soloAqui) ? tr("No cabe en este navegador: no cierres esta página hasta que se guarde.", "It doesn't fit in this browser: don't close this page until it's saved.") : tr("Queda pendiente.", "It stays pending.")}</span>
           <button className="sa-file-btn ghost" onClick={() => window.SpacioContaStore.reintentar()} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Reintentar", "Retry")}</button>
         </div>
       )}
@@ -476,15 +519,31 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
         <div key={v.clave} className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
           <Icon name="alert" size={18} stroke="var(--peach)" />
           <span style={{ flex: "1 1 260px" }}>
-            {tr("Este navegador tiene otra versión de ", "This browser has another version of ") + nombreEstado(v) + tr(". Abajo ves la de la hoja. Movimientos distintos: ", ". Below is the sheet's. Different lines: ") + v.cambios.length + "."}
-            {v.cambios.slice(0, 3).map((c, i) => { const r = c.aqui || c.hoja; return (
+            {v.borrado
+              ? tr("Pediste quitar ", "You asked to remove ") + nombreEstado(v) + tr(", pero cambió en la hoja y no lo quitamos.", ", but it changed in the sheet, so we kept it.")
+              : tr("Este navegador tiene otra versión de ", "This browser has another version of ") + nombreEstado(v) + tr(", que no guardamos para no pisar la hoja. Abajo ves la de la hoja. Movimientos distintos: ", ", not saved so the sheet isn't overwritten. Below is the sheet's. Different lines: ") + v.cambios.length + "."}
+            {!v.borrado && v.cambios.slice(0, 3).map((c, i) => { const r = c.aqui || c.hoja; return (
               <span key={i} style={{ display: "block", marginTop: 4, fontSize: 11.5 }}>{contaBIDate(r.date)} · {r.desc} · {tr("aquí: ", "here: ")}{c.aqui ? c.aqui.tag || tr("sin clasificar", "unclassified") : tr("no está", "missing")} · {tr("hoja: ", "sheet: ")}{c.hoja ? c.hoja.tag || tr("sin clasificar", "unclassified") : tr("no está", "missing")}</span>
             ); })}
           </span>
           <button className="sa-file-btn ghost" onClick={() => { window.SpacioContaStore.descartarVieja(v.clave); reload(); }} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Dejar la de la hoja", "Keep the sheet's")}</button>
-          <button className="sa-file-btn ghost" onClick={() => usarVieja(v)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Usar esta copia", "Use this copy")}</button>
+          <button className="sa-file-btn ghost" onClick={() => usarVieja(v)} style={{ padding: "7px 13px", fontSize: 11 }}>{v.borrado ? tr("Quitarlo", "Remove it") : tr("Usar esta copia", "Use this copy")}</button>
         </div>
       ))}
+
+      {distintos.filter(d => d.ym === ym && !d.elegido && (d.faltan.length || d.sobran.length)).map(d => (
+        <div key={"b" + d.ym + d.accId} className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
+          <Icon name="alert" size={18} stroke="var(--peach)" />
+          <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+            {nombreEstado(d) + tr(" no coincide con el banco. Ves lo guardado", " doesn't match the bank. You see what's saved")}
+            {[d.faltan.length && tr("le faltan " + d.faltan.length + " movimiento(s)", d.faltan.length + " line(s) missing"), d.sobran.length && tr("tiene " + d.sobran.length + " que el banco no trae", d.sobran.length + " not in the bank")].filter(Boolean).map((x, i) => (i ? tr(" y ", " and ") : ": ") + x).join("") + "."}
+            <ContaDiferencias d={d} tr={tr} />
+          </div>
+          {isAdmin && <button className="sa-file-btn ghost" onClick={() => { window.SpacioContaStore.dejarGuardado(d.ym, d.accId); reload(); }} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Dejar lo guardado", "Keep what's saved")}</button>}
+          {isAdmin && <button className="sa-file-btn ghost" onClick={() => usarBanco(d)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Usar la del banco", "Use the bank's")}</button>}
+        </div>
+      ))}
+      <ContaBancoLineas distintos={distintos} ym={ym} setYm={setYm} isAdmin={isAdmin} usarBanco={usarBanco} dejar={(d) => { window.SpacioContaStore.dejarGuardado(d.ym, d.accId); reload(); }} nombre={nombreEstado} tr={tr} />
 
       {isAdmin && <ContaUpload ym={ym} onSaved={reload} lang={lang} t={t} />}
 

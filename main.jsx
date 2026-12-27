@@ -458,7 +458,10 @@
         if (CP && CP.sinGuardar()) {
           setSaliendo(true);
           try { await CP.guardarTodo(); } finally { setSaliendo(false); }
-          if (CP.sinGuardar() && !(await window.saConfirm(lang === "en"
+          const sinLugar = window.SpacioContaStore && window.SpacioContaStore.soloAqui();   // ni cupo en este navegador: salir lo pierde
+          if (CP.sinGuardar() && !(await window.saConfirm(sinLugar ? (lang === "en"
+            ? { title: "Some Accounting changes will be lost", body: "They didn't reach the sheet and don't fit in this browser. If you sign out now, you lose them.", label: "Hold to sign out", icon: "logout", danger: true, es: false }
+            : { title: "Se van a perder cambios de Contabilidad", body: "No llegaron a la hoja y no caben en este navegador. Si sales ahora, los pierdes.", label: "Mantén para salir", icon: "logout", danger: true, es: true }) : lang === "en"
             ? { title: "Some Accounting changes aren't saved", body: "They didn't reach the sheet. If you sign out, they stay set aside in this browser and come back when you sign in again.", label: "Hold to sign out", icon: "logout", danger: false, es: false }
             : { title: "Hay cambios de Contabilidad sin guardar", body: "No llegaron a la hoja. Si sales, quedan apartados en este navegador y vuelven cuando entres con tu usuario.", label: "Mantén para salir", icon: "logout", danger: false, es: true }))) return;
         }

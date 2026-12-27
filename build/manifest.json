@@ -43,7 +43,7 @@
   {
    "src": "pedidosya.jsx",
    "out": "pedidosya.js",
-   "h": "0ca85aa213"
+   "h": "e8bc5bc96a"
   },
   {
    "src": "dashboard.jsx",
@@ -53,7 +53,7 @@
   {
    "src": "sections.jsx",
    "out": "sections.js",
-   "h": "ee67706780"
+   "h": "93c00fa4c3"
   },
   {
    "src": "retencion-batch.jsx",
@@ -63,7 +63,7 @@
   {
    "src": "conta.jsx",
    "out": "conta.js",
-   "h": "3503902a72"
+   "h": "78387b9bc2"
   },
   {
    "src": "conta-facturas.jsx",
@@ -93,7 +93,7 @@
   {
    "src": "main.jsx",
    "out": "main.js",
-   "h": "b8778758c7"
+   "h": "3edc897375"
   }
  ]
 }

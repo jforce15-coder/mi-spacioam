@@ -105,5 +105,15 @@ function caja() {
   const g = c.filas('Gastos operativos'); igual([g.length, g[0].concepto, g[0].categoria, g[0].monto], [1, '+x', '@y', -20], 'gastos operativos: crear y cambiar');
   c.ctx.hsp_escribirEnHoja_([{ code: 'HM1', guest_first_name: '=1+1', guest_phone: '+502 5555 0101', nights: 3 }, { code: '-HM2', guest_first_name: '- Leo', guest_phone: '+50255550102', nights: 1 }]);
   igual(c.filas('DATABASE'), [{ code: 'HM1', guest_first_name: '=1+1', guest_phone: '+502 5555 0101', nights: 3 }, { code: '-HM2', guest_first_name: '- Leo', guest_phone: '+50255550102', nights: 1 }], 'reservas: nombres y teléfonos tal cual, noches como número');
+  /* lo demás que escribe el administrador */
+  const n = c.filas('insumos & gastos').length;
+  c.api('admin', 'appendInsumos', { rows: [{ Mes: 10, 'Fecha de pedido': '2026-10-06', property_name: RUE, valor: 75.5, categoria: 'insumos', Comentario: '- jabón', tag: '+x', orderId: 'B-1' }, { Mes: 10, 'Fecha de pedido': '2026-10-07', property_name: RUE, valor: -20, categoria: 'insumos', Comentario: '=1+1', orderId: 'B-2' }] });
+  const x = c.filas('insumos & gastos').slice(n); igual(x.map(r => [r.Comentario, r.tag, r.valor]), [['- jabón', '+x', 75.5], ['=1+1', '', -20]], 'agregar gastos: textos tal cual y montos como número');
+  c.api('admin', 'updateInsumo', { orderId: 'B-1', antes: { property_name: RUE, valor: 75.5, mes: '2026-10' }, valor: 80, Comentario: '@nota' }); const y = c.filas('insumos & gastos')[n]; igual([y.Comentario, y.tag, y.valor], ['@nota', '+x', 80], 'cambiar un gasto');
+  c.api('admin', 'appendDeposito', { rows: [{ Fecha: '2026-10-01', monto: 900, property_name: RUE, cuenta: '-1', categoria: 'x', Comentario: '=2+2', archivo: '+a.pdf' }] }); const z = c.filas('Depositos cargados')[0]; igual([z.monto, z.Comentario, z.archivo], [900, '=2+2', '+a.pdf'], 'depósitos');
+  c.api('admin', 'addProperty', { row: { property_id: 'n1', property_name: '- Nueva', usuario: 'Socio_003', email: '=3+3', fee: '20%', secondary: '+a@prueba.test' } }); const w = c.filas('SETUP').pop(); igual([w.property_name, w['User email'], w['secondary user email'], w.SPACIOAMFEE], ['- Nueva', '=3+3', '+a@prueba.test', '20%'], 'propiedad nueva');
+  c.api('admin', 'saveProfile', { codes: ['Socio_002'], email: '+beto@prueba.test', secondary: '=x@prueba.test' }); const v = c.filas('SETUP')[1]; igual([v['User email'], v['secondary user email']], ['+beto@prueba.test', '=x@prueba.test'], 'correos de una cuenta');
+  c.api('admin', 'writeRows', { tab: 'Facturas', rows: [{ id: 'f1', contraparte: '=1+1', total: 10, nota: '-' }] }); c.api('admin', 'writeRows', { tab: 'Facturas', rows: [{ id: 'f1', total: 12 }, { id: 'f2', contraparte: '+z', total: -3 }] });
+  igual(c.filas('Facturas').map(r => [r.contraparte, r.total, r.nota]), [['=1+1', 12, '-'], ['+z', -3, '']], 'facturas, contratos y long term: también al volver a escribir las que ya estaban');
   igual(c.formulas, [], 'ningún texto entra como fórmula'); }
 process.exit(fallo);

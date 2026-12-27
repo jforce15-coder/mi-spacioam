@@ -17,6 +17,7 @@
   const APRENDE = {
     aprendido: Object.assign({ k: "sa-conta-learn" }, objeto),
     longterm: Object.assign({ k: "sa-lt-map" }, objeto),
+    banco: Object.assign({ k: "sa-conta-banco" }, objeto),
     emitidas: { k: "sa-fact-emit-cats", de: v => { const m = {}; (v || []).forEach(c => { m[c] = c; }); return m; }, a: m => Object.keys(m) },
   };
   const tipoDe = k => Object.keys(APRENDE).find(t => APRENDE[t].k === k);
@@ -50,7 +51,8 @@
     if (/^sa-rows-|^sa-lt-draft$/.test(k)) return Object.keys(v).length > 0;
     return false;
   }
-  function sinGuardar() { return claves().filter(k => k !== HOJA && esPendiente(k)).length; }
+  // soloAqui: lo que ni siquiera cupo en este navegador (conta-store.js)
+  function sinGuardar() { return claves().filter(k => k !== HOJA && esPendiente(k)).length + ((window.SpacioContaStore && window.SpacioContaStore.soloAqui()) || 0); }
 
   /* ---- subir y traer lo de APRENDE ---- */
   let fila = Promise.resolve(true);

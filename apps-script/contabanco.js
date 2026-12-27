@@ -111,6 +111,29 @@ function contaAgregarOp_(body, ses) {
     return out;
   } finally { lock.releaseLock(); }
 }
+/* Un mes y una cuenta de «Contabilidad» como los recibe la app (leerHojas → data.conta en sheets.js). Las filas se eligen con
+   la misma regla con que writeConta las reemplaza (cbTexto_): ninguna se va sin que la página la haya visto. */
+function contaVista_(sh, ym, cuenta, zona) {
+  var r = sh.getDataRange(), vals = r.getValues();
+  var filas = r.getDisplayValues().map(function (f) { return f.map(function (v) { return String(lhCuentaCorta_(v)).trim(); }); }), h = lhCab_(filas);
+  function v(f, n) { var i = h.indexOf(n); return i < 0 ? "" : f[i]; }
+  var iYm = h.indexOf("ym"), iCuenta = h.indexOf("account");
+  return filas.filter(function (f, i) { return i > 0 && cbTexto_(vals[i][iYm], zona, "yyyy-MM") === ym && String(vals[i][iCuenta]).trim() === cuenta; }).map(function (f) {
+    return { ym: ym, account: cuenta, currency: v(f, "currency"), date: v(f, "date"), doc: v(f, "doc"), desc: v(f, "desc"), debit: lhNum_(v(f, "debe")), credit: lhNum_(v(f, "haber")), saldo: lhNum_(v(f, "saldo")),
+      tt: v(f, "tt"), tag: v(f, "tag"), category: v(f, "categoria"), factura: v(f, "factura"), pdfUrl: v(f, "pdf_url") };
+  });
+}
+/* La huella de un mes: cambia si cambia un movimiento, su etiqueta, su categoría o su factura; vacío = "0". La página hace la
+   misma cuenta (huella en conta-store.js): si cambias una, cambia la otra. */
+function contaHuella_(filas) {
+  if (!filas.length) return "0";
+  function t(v) { return String(v == null ? "" : v).trim(); }
+  var s = filas.map(function (r) {
+    return [t(r.date), t(r.doc), t(r.desc)].concat([r.debit, r.credit, r.saldo].map(function (n) { return (+n || 0).toFixed(2); }), [t(r.tag), t(r.category || r.categoria), t(r.factura)]).join("|");
+  }).sort().join("\n"), a = 5381, b = 52711;
+  for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); a = (a * 33 ^ c) >>> 0; b = (b * 31 + c) >>> 0; }
+  return filas.length + "-" + a.toString(36) + "-" + b.toString(36);
+}
 /* Un movimiento = fecha, documento, debe, haber y saldo. La hoja vuelve fechas y números algunos textos: se comparan ya normalizados. */
 function cbClave_(fecha, doc, debe, haber, saldo) {
   return [fecha, String(doc == null ? "" : doc).trim(), lhNum_(debe).toFixed(2), lhNum_(haber).toFixed(2), lhNum_(saldo).toFixed(2)].join("|");
@@ -137,12 +160,12 @@ function cbFaltan_(rows, hay) {
 }
 
 /* ── Lo que Contabilidad aprende: qué etiqueta lleva cada texto del banco, las categorías propias de facturas emitidas y de
-   qué propiedad es cada depositante de Long term. Vive en su pestaña de la hoja de Mi (la crea este
+   qué propiedad es cada depositante de Long term, y en qué meses eligió quedarse con lo guardado aunque el banco diga otra cosa. Vive en su pestaña de la hoja de Mi (la crea este
    código), que leerHojas no entrega. La leen quienes ven Contabilidad; la escribe solo quien la edita.
    body.cambios: [{ tipo, clave, valor, antes }]; «antes» es lo último que ese navegador supo de la hoja ("" si nada). Un
    cambio entra si la hoja sigue así; si ya hay otra cosa, se queda la de la hoja. Responde todo lo guardado.
    Clave y valor van como texto JSON: la hoja no los vuelve número, fecha ni fórmula. ── */
-var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1 };
+var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1, banco: 1 };
 function contaPreferenciasOp_(body, ses) {
   if (!ses) return { ok: false, error: "session" };
   var rol = String((ses.apps && ses.apps.mi) || ""), cambios = body.cambios || [];
