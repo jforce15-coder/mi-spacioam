@@ -74,11 +74,11 @@ function sa_verPrivadoOp_(body, ses) {
   var rol = String((ses.apps && ses.apps.mi) || ""), t0 = Date.now(); if (!rol) return { ok: false, error: "unauthorized" };
   var id = sa_archivoId_(body.url), como = id ? sa_quienAbre_(SpreadsheetApp.openById(SA_SHEET_ID), id, rol, ses) : "";
   if (!como) return { ok: false, code: "sin-registro", error: "ese archivo no está en el registro de Mi" };
-  var f = null, enDrive = como === "privado" ? "" : "en-drive";
-  try { f = DriveApp.getFileById(id); } catch (e) { return { ok: false, code: enDrive, error: "no se pudo abrir ese archivo" }; }
+  var f = null, enDrive = como === "privado" ? "" : "en-drive", noAbre = { ok: false, code: enDrive, error: "no se pudo abrir ese archivo" };
+  try { f = DriveApp.getFileById(id); } catch (e) { return noAbre; }
   if (f.isTrashed()) return { ok: false, error: "ese archivo está en la papelera" };
   if (f.getSize() > 15 * 1024 * 1024) return { ok: false, code: enDrive, error: "el archivo es demasiado grande para verlo aquí" };
-  var blob = f.getBlob(), bytes = blob.getBytes();
+  var blob = null, bytes = null; try { blob = f.getBlob(); bytes = blob.getBytes(); } catch (e) { return noAbre; }
   /* la página lo abre con su mismo origen: solo como PDF o imagen; cualquier otra cosa se descarga */
   var mime = String(blob.getContentType() || "").toLowerCase(); if (!/^(application\/pdf|image\/(?!svg)[\w.+-]+)$/.test(mime)) mime = "application/octet-stream";
   return { ok: true, nombre: f.getName(), mime: mime, b64: Utilities.base64Encode(bytes), ms: Date.now() - t0 };
