@@ -1,0 +1,45 @@
+/* ═══ SUBIR UN ARCHIVO: DE QUIÉN ES Y QUÉ FORMA TIENE ═════════════════════════════════════════════════════════════
+   Acción «uploadFile». Antes de guardar (sa_uploadFile) se revisa aquí:
+   · El administrador (o la llave MI_ADMIN_TOKEN) sube cualquier tipo, de cualquier propiedad.
+   · Un socio o su ayudante sube facturas de lo suyo: una propiedad de su cuenta o su cuenta completa. Lo suyo se busca
+     igual que al leer la hoja (lhSuyo_ en leerhojas.js). El nombre de la propiedad se guarda como está en SETUP.
+   · Para todos: PDF o imagen, y datos cortos en una línea.
+   Prueba con dobles: .github/archivos-socio.js.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+var SA_ARCHIVO_TIPOS_ = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", heic: "image/heic", heif: "image/heif", gif: "image/gif", tif: "image/tiff", tiff: "image/tiff", bmp: "image/bmp", avif: "image/avif" };
+
+function sa_subirOp_(ss, body, ses) {   // ses = null: el administrador
+  var b = {}, mal = sa_subirForma_(body, b) || (ses ? sa_subirSuyo_(ss, b, ses) : "");
+  return mal ? { ok: false, error: mal } : sa_uploadFile(ss, b);
+}
+/* Copia a b solo lo que uploadFile usa, con su forma revisada. Devuelve el motivo si algo no va. */
+function sa_subirForma_(body, b) {
+  var campos = ["kind", "scope", "owner", "property_name", "mes", "account", "orderId"];
+  campos.forEach(function (k) { b[k] = String(body[k] == null ? "" : body[k]).trim(); });
+  if (campos.some(function (k) { return b[k].length > 200 || /[\u0000-\u001f]/.test(b[k]); })) return "hay un dato demasiado largo o con saltos de línea";
+  if (typeof body.dataBase64 !== "string" || !body.dataBase64) return "no file data";
+  var mime = String(body.mimeType || "").toLowerCase().split(";")[0].trim(), ext = sa_extFromName(body.fileName);
+  if (!SA_ARCHIVO_TIPOS_.hasOwnProperty(ext)) ext = Object.keys(SA_ARCHIVO_TIPOS_).filter(function (e) { return SA_ARCHIVO_TIPOS_[e] === mime; })[0] || "";
+  if (!ext || (mime && mime !== "application/octet-stream" && mime !== "application/pdf" && !/^image\/(?!svg)/.test(mime))) return "solo se guardan PDF e imágenes";
+  b.fileName = "archivo." + ext;   // el nombre final lo arma uploadFile: de aquí solo usa la extensión
+  b.mimeType = SA_ARCHIVO_TIPOS_[ext];
+  b.dataBase64 = body.dataBase64; b.multiple = !!body.multiple;
+  return "";
+}
+/* Lo que sube un socio: una factura, con su mes, y de lo suyo. */
+function sa_subirSuyo_(ss, b, ses) {
+  if (String((ses.apps && ses.apps.mi) || "") === "contador" || (b.kind && b.kind !== "factura")) return "unauthorized";
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.mes)) return "el mes va como 2026-05";
+  var setup = lhLeer_(ss, [SA_TAB_SETUP])[SA_TAB_SETUP] || [], s = lhSuyo_(setup, ses);
+  var esSuya = !!s.duenos[lhNorm_(b.owner)] && /^[0-9A-Za-zÀ-ÿ][\wÀ-ÿ .+\-]*$/.test(b.owner);
+  b.kind = "factura"; b.account = b.orderId = "";
+  if (b.scope === "owner") { b.property_name = ""; return esSuya ? "" : "esa cuenta no es tuya"; }
+  if (!esSuya) b.owner = "";
+  var nm = lhNorm_(b.property_name);
+  if (!nm || !s.nms[nm]) return "esa propiedad no es tuya";
+  for (var i = 1; i < setup.length; i++) {
+    var nombre = String(setup[i][s.cSetup.nom] || "").trim();
+    if (lhNorm_(nombre) === nm) { b.property_name = nombre; return ""; }
+  }
+  return "esa propiedad no es tuya";
+}

@@ -241,9 +241,6 @@ function hsp_transformarReserva_(r) {
     );
     return moneyFix(fee?.amount);
   }
-  function fixPhoneNumber(phone) {
-    return typeof phone === 'string' && phone.startsWith('+') ? `'${phone}` : phone;
-  }
 
   const locationParts = (r.guest?.location ?? '').split(',');
   const guest_city = locationParts[0]?.trim() || null;
@@ -286,7 +283,7 @@ function hsp_transformarReserva_(r) {
     guest_count: r.guests?.total ?? null,
     guests_pets: r.guests?.pet_count ?? null,
     guest_email: r.guest?.email ?? null,
-    guest_phone: fixPhoneNumber(r.guest?.phone_numbers?.[0] ?? null),
+    guest_phone: r.guest?.phone_numbers?.[0] ?? null,
     guest_city,
     guest_country,
     review_rating: r.review?.public?.rating ?? null,
@@ -351,7 +348,7 @@ function hsp_escribirEnHoja_(filas) {
     const out = [];
     for (let c = t.ini; c <= t.fin; c++) {
       const v = fila[nombrePorCol[c]];
-      out.push(v === null || v === undefined ? '' : v);
+      out.push(v === null || v === undefined ? '' : sa_celda_(v));   // el teléfono con «+» también queda como texto
     }
     return out;
   };
