@@ -732,6 +732,7 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const [err, setErr] = useState("");
   const [avatar, setAvatar] = useState(owner.avatar || "");
   const photoRef = useRef(null);
+  const enviando = useRef(false);
   const props = SpacioData.ownerProps(owner);
   const initials = (owner.name || "").split(" ").map(w => w[0]).slice(0, 2).join("");
 
@@ -760,21 +761,36 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
     onUpdate && onUpdate(Object.assign({}, owner, { avatar: "" }));
   };
 
-  const save = () => {
+  const save = async () => {
+    if (enviando.current) return;
     if (!email || !/.+@.+\..+/.test(email)) { setErr(t("acc_invalid_email")); return; }
     if (!emailsValid(secondary)) { setErr(t("acc_invalid_secondary")); return; }
     setErr("");
     const fullName = [pNombre, sNombre, pApellido, sApellido].map(s => (s || "").trim()).filter(Boolean).join(" ");
     const patch = { email: email.trim(), secondaryEmail: normEmails(secondary), name: fullName,
       primerNombre: pNombre.trim(), segundoNombre: sNombre.trim(), primerApellido: pApellido.trim(), segundoApellido: sApellido.trim() };
+    if (pass && !passCur) { setErr(t("acc_pass_cur_need")); return; }
+    if (pass && pass.length < 8) { setErr(t("acc_pass_short")); return; }
+    /* El correo es del login: si dice que no, se dice aquí y no se guarda nada. */
+    const cambiaCorreo = !!owner.email && patch.email.toLowerCase() !== owner.email.trim().toLowerCase();
+    if (cambiaCorreo) {
+      let r = null;
+      enviando.current = true;
+      try { r = await window.SAAuth.setEmail(owner.email, patch.email); } catch (e) {}
+      enviando.current = false;
+      if (!(r && r.ok)) {
+        setErr(r && r.error === "forbidden" ? (lang === "es" ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
+          : (lang === "es" ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again."));
+        return;
+      }
+    }
     /* La contraseña es la del login unificado: la cambia el servidor del login (comprueba la actual).
        Ya no se guarda en este navegador ni en la hoja SETUP. */
     if (pass) {
-      if (!passCur) { setErr(t("acc_pass_cur_need")); return; }
-      if (pass.length < 8) { setErr(t("acc_pass_short")); return; }
       if (!window.SAAuth) { setErr(t("acc_pass_fail")); return; }
       let correo = owner.email || "";
       try { const pr = window.SASesion && window.SASesion.perfilRapido(); if (pr && pr.email) correo = pr.email; } catch (e) {}
+      if (cambiaCorreo) correo = patch.email;
       const nueva = pass, actual = passCur;
       window.SAAuth.setPassword(correo, actual, nueva).then((r) => {
         if (r && r.ok) { setPass(""); setPassCur(""); setSaved(true); setTimeout(() => setSaved(false), 2600); }
@@ -788,7 +804,6 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
       SpacioWrite.post("saveProfile", { codes: owner.codes || [owner.code], email: patch.email, secondary: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido })
         .then(r => { if (!r.ok && !r.offline) console.warn("saveProfile", r); });
     }
-    if (window.SAAuth && owner.email && patch.email && patch.email.toLowerCase() !== (owner.email || "").toLowerCase()) window.SAAuth.setEmail(owner.email, patch.email);
   };
   const reset = () => {
     SpacioProfile.reset(owner.code);
