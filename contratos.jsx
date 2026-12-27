@@ -46,7 +46,6 @@ const CT_CSS = `
 `;
 (function () { if (document.getElementById("ct-css")) return; const s = document.createElement("style"); s.id = "ct-css"; s.textContent = CT_CSS; document.head.appendChild(s); })();
 
-const CT_DOCS_URL_KEY = "sa-docs-url";
 const CT_DOCS_TOKEN_KEY = "sa-docs-token";
 const CT_DOCS_VIEW = "https://docs.spacioam.com/index.html?firmar=";
 const CT_MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -56,12 +55,12 @@ function ctPropOptions() { return [...new Set(ctProps().map(p => p.name))].sort(
 function ctUseTick() { const [, set] = ctUseState(0); ctUseEffect(() => { const h = () => set(x => x + 1); window.addEventListener("sa-rows", h); return () => window.removeEventListener("sa-rows", h); }, []); }
 const CT_ESTADO = { firmado: "Firmado", enviado: "Enviado a firma", programado: "Programado", borrador: "Borrador", parcial: "Firma parcial", cancelado: "Cancelado", anulado: "Anulado" };
 
-// Lee el Web App de contratos por POST: sa-sesion.js agrega la sesión de quien entró. Si este navegador guardó la dirección de antes, va a la de hoy.
+// Lee el Web App de contratos por POST: sa-sesion.js agrega la sesión de quien entró. La dirección es siempre esta.
 const CT_DOCS_EXEC = "https://script.google.com/macros/s/AKfycbxcz_zjz39kRCfwQLLIk7HugqwqNGe2VKpf8okRemCrDvoVEgVCezeou9w5pfNjuXlE/exec";
-function ctPedir(url, body, timeoutMs) {
+function ctPedir(body, timeoutMs) {
   let t;
   const limite = new Promise((_, no) => { t = setTimeout(() => no(new Error("timeout")), timeoutMs || 90000); });
-  const pedido = fetch(/AKfycbz2_KDtQ5Wm8/.test(url) ? CT_DOCS_EXEC : url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) }).then(r => r.json());
+  const pedido = fetch(CT_DOCS_EXEC, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) }).then(r => r.json());
   return Promise.race([pedido, limite]).finally(() => clearTimeout(t));
 }
 
@@ -88,17 +87,15 @@ function ContratosSetupCard({ lang }) {
   const saved = window.SaRows.list("Contratos");
 
   // --- A) sistema de contratos
-  const [docsUrl, setDocsUrl] = ctUseState(() => localStorage.getItem(CT_DOCS_URL_KEY) || "");
   const [docsToken, setDocsToken] = ctUseState(() => localStorage.getItem(CT_DOCS_TOKEN_KEY) || "");
   const [remote, setRemote] = ctUseState(null); // [{id, folio, nombre, epiProp, estado, fecha, firmante, property_name, sure}]
   const [busy, setBusy] = ctUseState("");
   const [msg, setMsg] = ctUseState("");
   const sync = async () => {
-    const url = docsUrl.trim(); if (!url) { setMsg(tr("Pega la URL del Web App de contratos (…/exec).", "Paste the contracts web app URL.")); return; }
-    localStorage.setItem(CT_DOCS_URL_KEY, url); localStorage.setItem(CT_DOCS_TOKEN_KEY, docsToken.trim());
+    localStorage.removeItem("sa-docs-url"); localStorage.setItem(CT_DOCS_TOKEN_KEY, docsToken.trim());
     setBusy("sync"); setMsg("");
     try {
-      const r = await ctPedir(url, { action: "listarDocs", token: docsToken.trim() });
+      const r = await ctPedir({ action: "listarDocs", token: docsToken.trim() });
       if (r && r.error === "session") { setMsg(tr("Tu sesión terminó. Vuelve a entrar a Mi e intenta de nuevo.", "Your session ended. Sign in to Mi again and retry.")); setBusy(""); return; }
       if (!r || !r.ok) throw new Error((r && r.error) || "sin respuesta");
       const byId = {}; saved.forEach(s => { byId[s.id] = s; });
@@ -116,7 +113,7 @@ function ContratosSetupCard({ lang }) {
       setRemote(list);
       setMsg(tr(list.length + " contrato(s) con propiedad en el sistema · " + list.filter(x => x.property_name).length + " emparejados.", list.length + " contract(s) found."));
     } catch (e) {
-      setMsg(tr("No se pudo leer el sistema de contratos (" + e.message + "). Revisa la URL y el token.", "Could not read contracts (" + e.message + ")."));
+      setMsg(tr("No se pudo leer el sistema de contratos (" + e.message + "). Revisa el token.", "Could not read contracts (" + e.message + ")."));
     }
     setBusy("");
   };
@@ -215,12 +212,11 @@ function ContratosSetupCard({ lang }) {
         {mode === "docs" && (
           <React.Fragment>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-              <input className="sa-setup-input" style={{ flex: 2, minWidth: 220 }} value={docsUrl} onChange={e => setDocsUrl(e.target.value)} placeholder={tr("URL del Web App de contratos (…/exec)", "Contracts web app URL (…/exec)")} />
               <input className="sa-setup-input" style={{ flex: 1, minWidth: 140 }} value={docsToken} onChange={e => setDocsToken(e.target.value)} placeholder="TOKEN" />
               <button className="cf-btn dark" onClick={sync} disabled={busy === "sync"}><Icon name="link" size={14} stroke="currentColor" />{busy === "sync" ? tr("Leyendo…", "Reading…") : tr("Sincronizar", "Sync")}</button>
             </div>
             <p style={{ fontFamily: "var(--sans)", fontSize: 11, lineHeight: 1.6, letterSpacing: "0.03em", color: "var(--fg-muted)", margin: "0 0 14px" }}>
-              {tr("Es la misma URL y token de docs.spacioam.com → Setup → Base de datos. Se traen los contratos que tienen propiedad vinculada en EPI.", "Same URL and token as docs.spacioam.com → Setup.")}
+              {tr("Es el mismo token de docs.spacioam.com → Setup → Base de datos. Se traen los contratos que tienen propiedad vinculada en EPI.", "Same token as docs.spacioam.com → Setup.")}
             </p>
             {remote && remote.length > 0 && (
               <div className="ct-list">
