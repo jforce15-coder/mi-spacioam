@@ -93,9 +93,12 @@ function lhLeer_(ss, tabs, fresco) {
       out[g.t] = filas || g.sh.getDataRange().getDisplayValues();
     });
   }
+  ["Contabilidad", "Facturas"].forEach(function (t) { if (faltan.indexOf(t) >= 0) out[t] = out[t].map(function (f) { return f.map(lhCuentaCorta_); }); });
   faltan.forEach(function (t) { lhCachePut_(lhClave_(stamp, t), out[t]); });
   return out;
 }
+/* «Transferencia a … a cuenta <número> de Spacio AM»: a la app le llega con los cuatro últimos dígitos. */
+function lhCuentaCorta_(v) { return typeof v === "string" ? v.replace(/(cuenta )\d{6}(\d{4} de Spacio AM)/g, "$1…$2") : v; }
 function lhSinClaves_(v) {
   if (!v || !v.length) return [];
   var quitar = v[0].map(function (h) { return sa_esColClave_(h); });

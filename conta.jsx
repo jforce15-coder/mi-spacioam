@@ -21,6 +21,11 @@ function contaMoney(n, cur) {
 }
 function contaBIDate(iso) { const p = String(iso || "").split("-"); return p.length === 3 ? p[2] + "-" + p[1] + "-" + p[0] : iso; }
 
+// Los originales del banco son privados en Drive: por qué un enlace puede no abrir.
+function contaPermisoDrive(tr) {
+  return tr("Los originales se abren en Google Drive y son privados. Si Drive te pide permiso, entra con tu correo de siempre o pídeselo al administrador.", "The originals open in Google Drive and are private. If Drive asks for permission, use your usual email or ask the administrator.");
+}
+
 // ---------- selector de Tag (solo admin) ----------
 // Autocompletado en línea: escribe y Enter elige la opción más probable.
 // La lista flota sobre la página (no queda detrás del bloque anterior).
@@ -55,14 +60,14 @@ function ContaUpload({ ym, onSaved, lang, t }) {
     for (const file of files) {
       try {
         const parsed = await window.SpacioContaParse.parseFile(file);
-        const acc = C.accByNumber[parsed.accountNumber];
+        const acc = C.accByFin[parsed.accountFin];
         const rows = (parsed.rows || []).map(r => {
           const cls = C.classify(r.desc, { accId: acc ? acc.id : "" });
           return Object.assign({}, r, { tag: cls.tag, category: cls.category, source: cls.source, reviewed: false });
         });
         next.push({
           accId: acc ? acc.id : "", accName: acc ? acc.name : (tr("Cuenta no reconocida", "Unknown account")),
-          number: parsed.accountNumber, currency: acc ? acc.currency : (parsed.currency || "GTQ"),
+          number: parsed.accountFin ? "…" + parsed.accountFin : "", currency: acc ? acc.currency : (parsed.currency || "GTQ"),
           ym: parsed.ym || ym, rows, file, warnings: parsed.warnings, totals: parsed.totals, unknownNumber: !acc,
         });
       } catch (e) {
@@ -204,7 +209,7 @@ function ContaLedger({ statements, isAdmin, q, status, lang, onEditTag, onDelete
                 {pend > 0 && <span style={{ fontFamily: "var(--sans)", fontSize: 11, color: "var(--attention-text)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name="alert" size={13} stroke="var(--peach)" />{pend} {tr("pendientes", "pending")}</span>}
                 <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em" }}>{tr("Debe", "Debit")} <strong style={{ color: "var(--ink)" }}>{contaMoney(td, s.currency)}</strong></span>
                 <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em" }}>{tr("Haber", "Credit")} <strong style={{ color: "var(--ink)" }}>{contaMoney(tc, s.currency)}</strong></span>
-                {pdfRec && pdfRec.url && <a className="sa-file-btn ghost" href={pdfRec.url} target="_blank" rel="noopener noreferrer" style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</a>}
+                {pdfRec && pdfRec.url && <a className="sa-file-btn ghost" href={pdfRec.url} target="_blank" rel="noopener noreferrer" title={contaPermisoDrive(tr)} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</a>}
                 {isAdmin && <button onClick={async () => { if (await window.saConfirm(tr("¿Quitar el estado de ", "Remove the ") + (acc.name || s.accId) + tr(" de este mes? Esto borra sus movimientos clasificados.", " statement for this month? This deletes its classified lines."))) onDeleteStatement(s.accId); }}
                   title={tr("Quitar este estado", "Remove this statement")} style={{ border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 9, padding: "7px 9px", color: "var(--fg-muted)", display: "inline-flex" }}>
                   <Icon name="trash" size={14} stroke="currentColor" />
@@ -301,12 +306,14 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
   const reload = () => setTick(x => x + 1);
   const [subtab, setSubtab] = useState("estados");
   const [liveBusy, setLiveBusy] = useState(false);
-  // trae la clasificación en vivo de los meses 2026 (Google Sheets en Drive)
-  useEffect(() => {
+  // trae la clasificación de las hojas mensuales (privadas: con la sesión, por el Apps Script de Mi)
+  const cargarMeses = () => {
     if (!window.SpacioContaLive) return;
     setLiveBusy(true);
     window.SpacioContaLive.load(() => { setTick(x => x + 1); }).then(() => setLiveBusy(false)).catch(() => setLiveBusy(false));
-  }, []);
+  };
+  useEffect(() => { if (isAdmin) window.SpacioContaStore.reintentar(); cargarMeses(); }, []);
+  const avisoMeses = !liveBusy && window.SpacioContaLive ? window.SpacioContaLive.aviso() : null;
   const months = useMemo(() => {
     const set = {};
     window.SpacioContaStore.listMonths().forEach(m => set[m] = 1);
@@ -435,6 +442,18 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
         </div>
       </div>
 
+      {avisoMeses && (
+        <div className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center" }}>
+          <Icon name="alert" size={18} stroke="var(--peach)" />
+          <span style={{ flex: 1 }}>{avisoMeses.error === "permiso"
+            ? tr("Tu usuario no tiene permiso para ver los movimientos del banco. Pídeselo al administrador.", "Your user can't see the bank movements. Ask the administrator for access.")
+            : avisoMeses.error
+              ? tr("No pudimos leer los movimientos del banco. Vuelve a intentar en unos segundos.", "We couldn't read the bank movements. Try again in a few seconds.")
+              : tr("No pudimos abrir la hoja de ", "We couldn't open the sheet for ") + avisoMeses.fallas.map(contaMonthLabel).join(", ") + tr(". Lo demás está al día.", ". The rest is up to date.")}</span>
+          {avisoMeses.error !== "permiso" && <button className="sa-file-btn ghost" onClick={cargarMeses} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Reintentar", "Retry")}</button>}
+        </div>
+      )}
+
       {isAdmin && <ContaUpload ym={ym} onSaved={reload} lang={lang} t={t} />}
 
       {isAdmin && hasData && pendCount > 0 && (
@@ -484,6 +503,7 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
                     ))}
                   </div>
                 )}
+                {hasLinks && <p style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em", lineHeight: 1.6, margin: "0 auto", maxWidth: 460 }}>{contaPermisoDrive(tr)}</p>}
               </React.Fragment>
             );
           })()}
@@ -491,7 +511,10 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
           )}
         </div>
       ) : (
+        <React.Fragment>
         <ContaLedger statements={statements} isAdmin={isAdmin} q={q} status={status} lang={lang} onEditTag={onEditTag} onDeleteStatement={onDeleteStatement} filesTick={tick} onViewFactura={onViewFactura} />
+        <p style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em", lineHeight: 1.6, margin: "16px 0 0" }}>{contaPermisoDrive(tr)}</p>
+        </React.Fragment>
       )}
       {facturaBox && window.PyaDteBox && <window.PyaDteBox inv={facturaBox} lang={lang} onClose={() => setFacturaBox(null)} />}
       </React.Fragment>

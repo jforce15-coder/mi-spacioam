@@ -81,6 +81,9 @@ function doPostReal_(e) {
     /* Leer la hoja (leerhojas.js, 14-nov-2026): la hoja ya no es pública; la app la lee aquí con su sesión y cada
        quien recibe solo lo suyo (el socio, sus propiedades; el administrador y el contador, todo). */
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));
+    /* Contabilidad (contabanco.js): los meses del banco, solo para el administrador principal y el contador. */
+    if (body.action === "contaMeses") return sa_json(contaMesesOp_(body, __ses));
+    if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
     var llaveRobot = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");
     var esAdmin  = rolMi === "admin_principal" || !!(llaveRobot && body.token === llaveRobot);
@@ -938,35 +941,39 @@ function sa_writeConta(ss, body) {
   var ym = String(body.ym || "").trim();
   var account = String(body.account || "").trim();
   if (!ym || !account) return { ok: false, error: "ym y account requeridos" };
-  var headers = ["ym", "account", "currency", "date", "doc", "desc", "debe", "haber", "saldo", "tt", "tag", "categoria", "factura", "pdf_url", "savedAt"];
-  var sh = ss.getSheetByName(SA_CONTA_TAB);
-  if (!sh) { sh = ss.insertSheet(SA_CONTA_TAB); sh.getRange(1, 1, 1, headers.length).setValues([headers]); }
-  var map = sa_headerMap(sh);
-  for (var h = 0; h < headers.length; h++) { if (map[headers[h]] == null) { sh.getRange(1, sh.getLastColumn() + 1).setValue(headers[h]); } }
-  map = sa_headerMap(sh);
+  var c = sa_contaHoja_(ss), sh = c.sh, map = c.map;
   // borra filas previas de este (ym, account)
   var data = sh.getDataRange().getValues();
   for (var r = data.length - 1; r >= 1; r--) {
     if (String(data[r][map["ym"]]) === ym && String(data[r][map["account"]]) === account) sh.deleteRow(r + 1);
   }
-  var now = new Date();
-  var rows = body.rows || [];
-  var pdfUrl = (body.pdf && body.pdf.url) || "";
   var width = sh.getLastColumn();
-  var out = [];
-  for (var i = 0; i < rows.length; i++) {
-    var rw = rows[i]; var arr = []; for (var c = 0; c < width; c++) arr.push("");
+  var out = sa_contaFilas_(map, width, body);
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, width).setValues(out);
+  return { ok: true, written: out.length, ym: ym, account: account };
+}
+/* La pestaña «Contabilidad» con todas sus columnas (la crea si falta). También la usa contaAgregar (contabanco.js). */
+function sa_contaHoja_(ss) {
+  var headers = ["ym", "account", "currency", "date", "doc", "desc", "debe", "haber", "saldo", "tt", "tag", "categoria", "factura", "pdf_url", "savedAt"];
+  var sh = ss.getSheetByName(SA_CONTA_TAB);
+  if (!sh) { sh = ss.insertSheet(SA_CONTA_TAB); sh.getRange(1, 1, 1, headers.length).setValues([headers]); }
+  var map = sa_headerMap(sh);
+  for (var h = 0; h < headers.length; h++) { if (map[headers[h]] == null) { sh.getRange(1, sh.getLastColumn() + 1).setValue(headers[h]); } }
+  return { sh: sh, map: sa_headerMap(sh) };
+}
+function sa_contaFilas_(map, width, body) {
+  var now = new Date(), pdfUrl = (body.pdf && body.pdf.url) || "";
+  return (body.rows || []).map(function (rw) {
+    var arr = []; for (var c = 0; c < width; c++) arr.push("");
     function set(col, val) { if (map[col] != null) arr[map[col]] = val; }
-    set("ym", ym); set("account", account); set("currency", body.currency || "");
+    set("ym", String(body.ym).trim()); set("account", String(body.account).trim()); set("currency", body.currency || "");
     set("date", rw.date || ""); set("doc", rw.doc || ""); set("desc", rw.desc || "");
     set("debe", rw.debit || 0); set("haber", rw.credit || 0); set("saldo", rw.saldo || 0);
     set("tt", rw.tt || ""); set("tag", rw.tag || ""); set("categoria", rw.categoria || rw.category || "");
     set("factura", rw.factura || "");
     set("pdf_url", pdfUrl); set("savedAt", now);
-    out.push(arr);
-  }
-  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, width).setValues(out);
-  return { ok: true, written: out.length, ym: ym, account: account };
+    return arr;
+  });
 }
 
 

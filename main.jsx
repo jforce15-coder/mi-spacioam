@@ -450,7 +450,17 @@
       );
       if (state !== "ready") return <Splash state={state} onRetry={loadData} lang={lang} />;
       if (!owner) return <Login lang={lang} setLang={setLang} onLogin={entrar} />;
-      const tablero = <Dashboard key={owner.code} owner={owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={() => { try { window.SASesion && window.SASesion.borrar(); } catch (e) {} setOwner(null); location.reload(); }} onUpdateOwner={setOwnerState} />;
+      /* Lo que Contabilidad guardó en este navegador se va con la sesión (conta-privado.js). */
+      const salir = async () => {
+        const CP = window.SpacioContaPrivado;
+        if (CP && CP.sinGuardar() && !(await window.saConfirm(lang === "en"
+          ? { title: "Sign out and lose unsaved Accounting changes?", body: "Some changes or drafts haven't reached the sheet yet.", label: "Hold to sign out", icon: "logout", danger: true, es: false }
+          : { title: "¿Salir y perder cambios de Contabilidad?", body: "Hay cambios o borradores que todavía no se guardaron en la hoja.", label: "Mantén para salir", icon: "logout", danger: true, es: true }))) return;
+        try { window.SASesion && window.SASesion.borrar(); } catch (e) {}
+        try { CP && CP.limpiar(); } catch (e) {}
+        setOwner(null); location.reload();
+      };
+      const tablero = <Dashboard key={owner.code} owner={owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={salir} onUpdateOwner={setOwnerState} />;
       return copia ? <div className="sa-sin-entrada">{tablero}</div> : tablero;   // venía de la copia: no se repite la entrada
     }
 

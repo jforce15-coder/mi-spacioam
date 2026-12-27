@@ -31,6 +31,15 @@ Una pestaña nueva que la app necesite se agrega a LH_PESTANAS_ (servidor), a PE
 para el socio (lhFiltrar_).
 
 
+REGLA — Contabilidad: los meses del banco (27-dic-2026)
+======================================================
+Las hojas mensuales y los PDF del banco son privados. La app pide los movimientos con la sesión (acción contaMeses,
+apps-script/contabanco.js), solo para el administrador principal y el contador. Un mes nuevo se agrega a CB_HOJAS_, y su
+hoja se comparte con la cuenta que publica este Apps Script. En el código nunca van movimientos ni números de cuenta
+completos (solo los cuatro últimos dígitos). Lo que Contabilidad guarda en el navegador se declara en conta-privado.js:
+se borra al salir o si entra otra persona. Lo revisa .github/conta-banco.js.
+
+
 REGLA — Fee de Spacio AM exonerado un mes (18-nov-2026, Hub #825)
 =================================================================
 En Depósitos a socios (vista «Por propiedad») cada fila tiene «Fee Spacio AM» con el botón «Exonerar»: no se descuenta

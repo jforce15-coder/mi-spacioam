@@ -17,7 +17,7 @@
 
   function getStatement(ym, accId) {
     try { const raw = localStorage.getItem(PREFIX + key(ym, accId)); if (raw) return JSON.parse(raw); } catch (e) {}
-    // clasificación en vivo desde los Google Sheets mensuales (2026)
+    // clasificación de las hojas mensuales (conta-live2026.js)
     const live = window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId);
     if (live) return live;
     return backendStatement(ym, accId);
@@ -55,7 +55,7 @@
 
   function saveStatement(stmt) {
     // stmt: { ym, accId, currency, rows:[...], totals, pdf:{name,url}, savedAt }
-    stmt.savedAt = Date.now();
+    stmt.savedAt = Date.now(); stmt.pend = true;   // hasta que la hoja lo confirme
     try { localStorage.setItem(PREFIX + key(stmt.ym, stmt.accId), JSON.stringify(stmt)); } catch (e) {}
     const idx = readIndex(); const k = key(stmt.ym, stmt.accId);
     if (idx.indexOf(k) < 0) { idx.push(k); writeIndex(idx); }
@@ -66,14 +66,23 @@
           .map(r => ({ memo: r.desc, tag: r.tag }))
       );
     }
-    // backend best-effort
     backendSave(stmt);
     return stmt;
+  }
+  // llegó a la hoja: deja de estar pendiente (salvo que se haya vuelto a editar mientras tanto)
+  function guardado(ym, accId, savedAt) {
+    const k = PREFIX + key(ym, accId);
+    try { const s = JSON.parse(localStorage.getItem(k) || "null"); if (s && s.savedAt === savedAt) { s.pend = false; localStorage.setItem(k, JSON.stringify(s)); } } catch (e) {}
+  }
+  // vuelve a mandar lo que no llegó a la hoja
+  function reintentar() {
+    readIndex().forEach(k => { const [ym, accId] = k.split("|"); if (window.SpacioContaPrivado.esPendiente(PREFIX + k)) backendSave(getStatement(ym, accId)); });
   }
 
   function backendSave(stmt) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
+        const savedAt = stmt.savedAt;
         window.SpacioWrite.post("writeConta", {
           ym: stmt.ym, account: stmt.accId, currency: stmt.currency,
           totals: stmt.totals || null, pdf: stmt.pdf || null,
@@ -81,7 +90,7 @@
             date: r.date, doc: r.doc, desc: r.desc, debit: r.debit, credit: r.credit,
             saldo: r.saldo, tt: r.tt, tag: r.tag || "", categoria: r.category || "", factura: r.factura || "",
           })),
-        }).catch(() => {});
+        }).then(r => { if (r && r.ok) guardado(stmt.ym, stmt.accId, savedAt); }).catch(() => {});
       }
     } catch (e) {}
   }
@@ -118,6 +127,6 @@
   }
 
   window.SpacioContaStore = {
-    getStatement, saveStatement, rowsForMonth, listStatements, listMonths, statementsForMonth, deleteStatement,
+    getStatement, saveStatement, rowsForMonth, listStatements, listMonths, statementsForMonth, deleteStatement, reintentar,
   };
 })();

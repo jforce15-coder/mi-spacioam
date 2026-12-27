@@ -30,11 +30,11 @@
 
   // Convierte el texto plano de un estado BI en estructura de movimientos
   function parseText(text) {
-    const result = { accountNumber: "", ym: "", from: "", to: "", currency: "", rows: [], totals: null, warnings: [] };
+    const result = { accountFin: "", ym: "", from: "", to: "", currency: "", rows: [], totals: null, warnings: [] };
 
     const mAcc = text.match(/Numero de cuenta:\s*(\d{6,})/i);
-    if (mAcc) result.accountNumber = mAcc[1];
-    const acc = window.SpacioConta && window.SpacioConta.accByNumber[result.accountNumber];
+    if (mAcc) result.accountFin = mAcc[1].slice(-4);
+    const acc = window.SpacioConta && window.SpacioConta.accByFin[result.accountFin];
     if (acc) result.currency = acc.currency;
 
     const mPer = text.match(/Comprendidos del\s*(\d{2}\/\d{2}\/\d{4})\s*al\s*(\d{2}\/\d{2}\/\d{4})/i);
@@ -111,7 +111,7 @@
     if (mTot) result.totals = { debit: num(mTot[1]), credit: num(mTot[2]), saldo: num(mTot[3]) };
 
     if (!result.rows.length) result.warnings.push("No se reconocieron movimientos en el PDF. ¿Es un estado de cuenta de Banco Industrial?");
-    if (mAcc && !acc) result.warnings.push("La cuenta " + result.accountNumber + " no es una de las 4 cuentas configuradas.");
+    if (mAcc && !acc) result.warnings.push("La cuenta …" + result.accountFin + " no es una de las 4 cuentas configuradas.");
 
     return result;
   }

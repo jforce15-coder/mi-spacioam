@@ -47,7 +47,7 @@
     const r = Object.assign({
       id: "ox" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
       kind: "opex", ym: "", concepto: "", categoria: "", monto: 0, currency: "GTQ",
-      fileUrl: "", fileName: "", ts: Date.now(),
+      fileUrl: "", fileName: "", ts: Date.now(), pend: true,   // hasta que la hoja lo confirme
     }, rec);
     const arr = readLocal(); arr.push(r); writeLocal(arr);
     backendSave(r);
@@ -72,7 +72,7 @@
         window.SpacioWrite.post("writeContaOpex", {
           id: r.id, kind: r.kind, ym: r.ym, concepto: r.concepto, categoria: r.categoria || "",
           monto: r.monto, moneda: r.currency, url: r.fileUrl || "", archivo: r.fileName || "",
-        }).catch(() => {});
+        }).then(x => { if (x && x.ok) writeLocal(readLocal().map(l => { if (l.id === r.id) l.pend = false; return l; })); }).catch(() => {});
       }
     } catch (e) {}
   }
