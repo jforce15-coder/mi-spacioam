@@ -638,13 +638,13 @@ const normEmails = (v) => [...new Set(parseEmails(v).map(s => s.toLowerCase()))]
 const emailsValid = (v) => parseEmails(v).every(s => /.+@.+\..+/.test(s));
 
 // ---- Account / profile (correo, correos secundarios y contraseña — esta última la cambia el login unificado) ----
-const AccountField = ({ label, hint, value, onChange, type, placeholder }) => (
+const AccountField = ({ label, hint, value, onChange, type, placeholder, readOnly }) => (
   <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
     <span style={{ fontFamily: "var(--sans)", fontSize: 10, fontWeight: 500, letterSpacing: "0.24em", textTransform: "uppercase", color: "var(--fg-muted)" }}>{label}</span>
-    <input value={value} onChange={e => onChange(e.target.value)} type={type || "text"} placeholder={placeholder || ""}
+    <input value={value} readOnly={!!readOnly} onChange={e => onChange && onChange(e.target.value)} type={type || "text"} placeholder={placeholder || ""}
       autoCapitalize="none" autoCorrect="off"
-      style={{ width: "100%", boxSizing: "border-box", fontFamily: "var(--sans)", fontSize: 14.5, letterSpacing: "0.02em", color: "var(--ink)",
-        padding: "14px 15px", background: "var(--alabaster)", border: "1px solid var(--warm-grey)", borderRadius: 13, outline: "none", transition: "border-color .18s var(--ease)" }}
+      style={{ width: "100%", boxSizing: "border-box", fontFamily: "var(--sans)", fontSize: 14.5, letterSpacing: "0.02em", color: readOnly ? "var(--fg-muted)" : "var(--ink)",
+        padding: "14px 15px", background: readOnly ? "var(--bg-alt)" : "var(--alabaster)", border: "1px solid var(--warm-grey)", borderRadius: 13, outline: "none", transition: "border-color .18s var(--ease)" }}
       onFocus={e => e.target.style.borderColor = "var(--ink)"} onBlur={e => e.target.style.borderColor = "var(--warm-grey)"} />
     {hint && <span style={{ fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.03em", color: "var(--fg-muted)", lineHeight: 1.5 }}>{hint}</span>}
   </label>
@@ -711,21 +711,8 @@ const ContaUsersCard = ({ lang }) => {
 
 const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const orig = (SpacioData.owners || []).find(o => o.code === owner.code) || owner;
-  // nombre en 4 partes (Guatemala). Si no hay partes guardadas, parte el nombre completo.
-  const splitName = (full) => {
-    const w = String(full || "").trim().split(/\s+/).filter(Boolean);
-    if (w.length <= 1) return { pn: w[0] || "", sn: "", pa: "", sa: "" };
-    if (w.length === 2) return { pn: w[0], sn: "", pa: w[1], sa: "" };
-    if (w.length === 3) return { pn: w[0], sn: "", pa: w[1], sa: w[2] };
-    return { pn: w[0], sn: w[1], pa: w[2], sa: w.slice(3).join(" ") };
-  };
-  const base = splitName(owner.name);
-  const [pNombre, setPNombre] = useState(owner.primerNombre != null ? owner.primerNombre : base.pn);
-  const [sNombre, setSNombre] = useState(owner.segundoNombre != null ? owner.segundoNombre : base.sn);
-  const [pApellido, setPApellido] = useState(owner.primerApellido != null ? owner.primerApellido : base.pa);
-  const [sApellido, setSApellido] = useState(owner.segundoApellido != null ? owner.segundoApellido : base.sa);
   const [email, setEmail] = useState(owner.email || "");
-  const [secondary, setSecondary] = useState(owner.secondaryEmail || "");
+  const secondary = owner.secondaryEmail || "";   // de solo lectura, igual que el nombre: los cambia un administrador
   const [pass, setPass] = useState("");
   const [passCur, setPassCur] = useState("");
   const [saved, setSaved] = useState(false);
@@ -733,7 +720,7 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const [avatar, setAvatar] = useState(owner.avatar || "");
   const photoRef = useRef(null);
   const enviando = useRef(false);
-  const correoListo = useRef("");   // el correo que el login ya aceptó: si falla lo que sigue, no se le pide otra vez
+  const correoNuevo = useRef("");   // el que el login ya aceptó: desde ahí es el actual
   const props = SpacioData.ownerProps(owner);
   const initials = (owner.name || "").split(" ").map(w => w[0]).slice(0, 2).join("");
 
@@ -765,41 +752,26 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const save = async () => {
     if (enviando.current) return;
     if (!email || !/.+@.+\..+/.test(email)) { setErr(t("acc_invalid_email")); return; }
-    if (!emailsValid(secondary)) { setErr(t("acc_invalid_secondary")); return; }
-    setErr("");
-    const fullName = [pNombre, sNombre, pApellido, sApellido].map(s => (s || "").trim()).filter(Boolean).join(" ");
-    const patch = { email: email.trim(), secondaryEmail: normEmails(secondary), name: fullName,
-      primerNombre: pNombre.trim(), segundoNombre: sNombre.trim(), primerApellido: pApellido.trim(), segundoApellido: sApellido.trim() };
     if (pass && !passCur) { setErr(t("acc_pass_cur_need")); return; }
     if (pass && pass.length < 8) { setErr(t("acc_pass_short")); return; }
-    /* El correo es del login: si dice que no, se dice aquí y no se guarda nada. */
-    const cambiaCorreo = !!owner.email && patch.email.toLowerCase() !== owner.email.trim().toLowerCase();
-    if (cambiaCorreo && correoListo.current !== patch.email.toLowerCase()) {
+    setErr("");
+    /* Aquí se cambian el correo de acceso y la contraseña, y los dos son del login: basta su respuesta (30 s de espera). */
+    const actual = correoNuevo.current || (owner.email || "").trim(), nuevo = email.trim();
+    if (nuevo.toLowerCase() !== actual.toLowerCase()) {
       let r = null;
       enviando.current = true;
-      try { r = await window.SAAuth.setEmail(owner.email, patch.email); } catch (e) {}
+      try { r = await Promise.race([window.SAAuth.setEmail(actual, nuevo), new Promise(s => setTimeout(() => s({ tarde: true }), 30000))]); } catch (e) {}
       enviando.current = false;
       if (!(r && r.ok)) {
-        setErr(r && r.error === "forbidden" ? (lang === "es" ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
-          : (lang === "es" ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again."));
-        return;
-      }
-      correoListo.current = patch.email.toLowerCase();
-    }
-    /* Nombre y correos secundarios: «guardado» sale solo si el servidor los guardó; si no, tampoco quedan en este navegador. */
-    const nombreAntes = [owner.primerNombre != null ? owner.primerNombre : base.pn, owner.segundoNombre != null ? owner.segundoNombre : base.sn,
-      owner.primerApellido != null ? owner.primerApellido : base.pa, owner.segundoApellido != null ? owner.segundoApellido : base.sa].map(s => (s || "").trim()).filter(Boolean).join(" ");
-    if (cambiaCorreo || fullName !== nombreAntes || patch.secondaryEmail !== normEmails(owner.secondaryEmail)) {
-      let r = null;
-      enviando.current = true;
-      try { r = await SpacioWrite.post("saveProfile", { codes: owner.codes || [owner.code], email: patch.email, secondary: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido }); } catch (e) {}
-      enviando.current = false;
-      if (!(r && r.ok && r.rowsUpdated !== 0)) {
         const es = lang === "es";
-        setErr((cambiaCorreo ? (es ? "Tu correo de acceso ya cambió, pero lo demás no se guardó. " : "Your sign-in email changed, but the rest wasn't saved. ") : (es ? "No se guardó. " : "Not saved. "))
-          + (r && r.unauthorized ? (es ? "El nombre y los correos los cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the name and emails. Please ask Spacio AM.") : (es ? "Intenta de nuevo en un momento." : "Try again in a moment.")));
+        setEmail(actual);
+        setErr(r && r.error === "forbidden" ? (es ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
+          : r && r.tarde ? (es ? "Tardó demasiado y no sabemos si el correo cambió. Vuelve a abrir Mi antes de intentarlo de nuevo." : "It took too long and we don't know if the email changed. Reopen Mi before trying again.")
+          : (es ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again."));
         return;
       }
+      correoNuevo.current = nuevo;
+      onUpdate && onUpdate(Object.assign({}, owner, { email: nuevo }));
     }
     /* La contraseña es la del login unificado: la cambia el servidor del login (comprueba la actual).
        Ya no se guarda en este navegador ni en la hoja SETUP. */
@@ -807,26 +779,19 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
       if (!window.SAAuth) { setErr(t("acc_pass_fail")); return; }
       let correo = owner.email || "";
       try { const pr = window.SASesion && window.SASesion.perfilRapido(); if (pr && pr.email) correo = pr.email; } catch (e) {}
-      if (cambiaCorreo) correo = patch.email;
-      const nueva = pass, actual = passCur;
-      window.SAAuth.setPassword(correo, actual, nueva).then((r) => {
+      if (correoNuevo.current) correo = correoNuevo.current;
+      const nueva = pass, clave = passCur;
+      window.SAAuth.setPassword(correo, clave, nueva).then((r) => {
         if (r && r.ok) { setPass(""); setPassCur(""); setSaved(true); setTimeout(() => setSaved(false), 2600); }
         else setErr(r && r.error === "bad_current" ? t("acc_pass_bad") : (r && r.error === "weak" ? t("acc_pass_short") : t("acc_pass_fail")));
       }).catch(() => setErr(t("acc_pass_fail")));
-    }
-    SpacioProfile.set(owner.code, patch);
-    if (!pass) { setSaved(true); setTimeout(() => setSaved(false), 2600); }   // con contraseña, «guardado» sale cuando el login la acepta
-    onUpdate && onUpdate(Object.assign({}, owner, { email: patch.email, secondaryEmail: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido }));
+    } else { setSaved(true); setTimeout(() => setSaved(false), 2600); }   // con contraseña, «guardado» sale cuando el login la acepta
   };
   const reset = () => {
     SpacioProfile.reset(owner.code);
-    const b = splitName(orig.name);
-    setPNombre(orig.primerNombre != null ? orig.primerNombre : b.pn);
-    setSNombre(orig.segundoNombre != null ? orig.segundoNombre : b.sn);
-    setPApellido(orig.primerApellido != null ? orig.primerApellido : b.pa);
-    setSApellido(orig.segundoApellido != null ? orig.segundoApellido : b.sa);
-    setEmail(orig.email || ""); setSecondary(orig.secondaryEmail || ""); setPass(""); setPassCur(""); setErr(""); setSaved(false);
-    onUpdate && onUpdate(Object.assign({}, owner, { name: orig.name, email: orig.email, secondaryEmail: orig.secondaryEmail }));
+    const correo = correoNuevo.current || orig.email || "";
+    setEmail(correo); setPass(""); setPassCur(""); setErr(""); setSaved(false);
+    onUpdate && onUpdate(Object.assign({}, owner, { name: orig.name, email: correo, secondaryEmail: orig.secondaryEmail }));
   };
 
   return (
@@ -850,27 +815,10 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
                 </div>
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-              <AccountField label={lang === "es" ? "Primer nombre" : "First name"} value={pNombre} onChange={setPNombre} type="text" placeholder={lang === "es" ? "Primer nombre" : "First name"} />
-              <AccountField label={lang === "es" ? "Segundo nombre" : "Middle name"} value={sNombre} onChange={setSNombre} type="text" placeholder={lang === "es" ? "Segundo nombre" : "Middle name"} />
-              <AccountField label={lang === "es" ? "Primer apellido" : "First surname"} value={pApellido} onChange={setPApellido} type="text" placeholder={lang === "es" ? "Primer apellido" : "First surname"} />
-              <AccountField label={lang === "es" ? "Segundo apellido" : "Second surname"} value={sApellido} onChange={setSApellido} type="text" placeholder={lang === "es" ? "Segundo apellido" : "Second surname"} />
-            </div>
+            <AccountField label={lang === "es" ? "Nombre" : "Name"} value={owner.name || ""} readOnly />
             <AccountField label={t("acc_email")} hint={t("acc_email_hint")} value={email} onChange={setEmail} type="email" placeholder="tu@correo.com" />
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <AccountField label={t("acc_secondary")} hint={t("acc_secondary_hint")} value={secondary} onChange={setSecondary} type="text" placeholder="alterno@correo.com, otro@correo.com" />
-              {parseEmails(secondary).length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                  {parseEmails(secondary).map((e, i) => (
-                    <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px", borderRadius: 999, background: "var(--bg-alt)", border: "1px solid " + (/.+@.+\..+/.test(e) ? "var(--warm-grey)" : "var(--attention-text)"), fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.04em", color: /.+@.+\..+/.test(e) ? "var(--ink)" : "var(--attention-text)" }}>
-                      {e}
-                      <button onClick={() => setSecondary(parseEmails(secondary).filter((_, j) => j !== i).join(", "))} title="Quitar" style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, lineHeight: 0, color: "var(--fg-muted)" }}>
-                        <Icon name="x" size={12} stroke="currentColor" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
+              <AccountField label={t("acc_secondary")} hint={t("acc_secondary_hint")} value={secondary || "—"} readOnly />
             </div>
             <AccountField label={t("acc_pass")} hint={t("acc_pass_hint")} value={pass} onChange={setPass} type="password" placeholder="••••••••" />
             {pass && <AccountField label={t("acc_pass_cur")} value={passCur} onChange={setPassCur} type="password" placeholder="••••••••" />}
