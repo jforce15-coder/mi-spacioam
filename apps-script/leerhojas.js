@@ -122,7 +122,7 @@ function lhCab_(filas) { return ((filas && filas[0]) || []).map(function (h) { r
 function lhSuyo_(setup, ses) {
   var head = lhCab_(setup), cPid = head.indexOf("property_id"), cNom = head.indexOf("property_name"), cCod = head.indexOf("Usuario ID"),
       cMail = head.indexOf("User email"), cSec = head.indexOf("secondary user email");
-  var s = { nms: {}, pids: {}, codigos: {}, duenos: {}, primero: {}, porNombre: {}, porSuelto: {}, cSetup: { pid: cPid, nom: cNom, cod: cCod, mail: cMail, sec: cSec } };
+  var s = { nms: {}, pids: {}, codigos: {}, duenos: {}, cuentas: [], primero: {}, porNombre: {}, porSuelto: {}, cSetup: { pid: cPid, nom: cNom, cod: cCod, mail: cMail, sec: cSec } };
   if (cPid < 0 || cNom < 0 || cCod < 0) return s;
   var info = {}, nombresDe = {};
   for (var i = 1; i < setup.length; i++) {
@@ -151,6 +151,7 @@ function lhSuyo_(setup, ses) {
     var es = (a.email && mios.indexOf(a.email) >= 0) || a.sec.some(function (e) { return mios.indexOf(e) >= 0; })
       || (uid && a.codes.some(function (c) { return c.toLowerCase() === uid; }));
     if (!es) return;
+    s.cuentas.push(a);
     a.codes.forEach(function (c) {
       s.codigos[c] = 1; s.duenos[lhNorm_(c)] = 1;
       (nombresDe[c] || []).forEach(function (nm) { s.nms[nm] = 1; });

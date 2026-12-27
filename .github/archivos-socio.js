@@ -72,9 +72,16 @@ function caja() {
   ok(c.sube('ayuda').ok && c.sube('beto', { owner: 'Beto', property_name: LUZ }).ok, 'su ayudante y los demás socios, igual');
   r = c.sube('ana', { property_name: 'Z4-Rue-301', mes: '2026-09' }); igual([r.ok, r.folder], [true, RUE], 'el nombre escrito sin espacios cae en la misma carpeta'); }
 
+/* el nombre de la cuenta sale de la sesión */
+{ const c = caja(); [['ana', 'Ana Nuevo Nombre'], ['ana', 'Beto'], ['ana', ''], ['ayuda', '=1+1']].forEach(([s, owner]) => { const r = c.sube(s, { scope: 'owner', owner, property_name: '', multiple: true }); igual([r.ok, r.folder], [true, 'Socio - Ana.inventada'], 'la cuenta es la de su sesión, diga lo que diga la página («' + owner + '»)'); });
+  c.sube('ana', { owner: 'Ana Nuevo Nombre', multiple: true }); ok(c.filas('Archivos cargados').every(f => f.owner === 'Ana.inventada') && c.filas('Archivos cargados').length === 5, 'y así queda en el registro, también con su propiedad');
+  const e = caja(); e.tabs.SETUP.d[1][3] = 'Ana.Inventada@prueba.test'; igual(e.sube('ana', { scope: 'owner', owner: 'z', property_name: '' }).folder, 'Socio - Ana.Inventada', 'con las mayúsculas de SETUP, como la arma la app');
+  const d = caja(); d.tabs.SETUP.d[2][4] = A; igual([d.sube('ana', { scope: 'owner', owner: 'Beto', property_name: '' }).folder, d.sube('ana', { scope: 'owner', owner: 'otro', property_name: '' }).folder], ['Socio - Beto', 'Socio - Ana.inventada'], 'quien tiene dos cuentas elige entre las suyas; sin elegir, la de su correo');
+  ['application/x-pdf', 'binary/octet-stream'].forEach(m => { const r = c.sube('ana', { mimeType: m }); ok(r.ok && c.drive[Object.keys(c.drive).pop()] === 'application/pdf', 'un PDF que el navegador llama ' + m + ' pasa'); ok(!c.sube('ana', { mimeType: m, fileName: 'x.html' }).ok && !c.sube('ana', { mimeType: m, fileName: 'x' }).ok, 'y si no termina en .pdf, no'); }); }
+
 /* 2 · cada quien lo suyo */
 { const c = caja(), no = (s, b, m) => { const r = c.sube(s, b); ok(r.ok === false && !Object.keys(c.drive).length && !c.tabs['Archivos cargados'], m + (r.ok ? ' → la guardó' : '')); };
-  no('ana', { property_name: LUZ }, 'una propiedad de otra cuenta: no'); no('ana', { scope: 'owner', owner: 'Beto', property_name: '' }, 'otra cuenta: no');
+  no('ana', { property_name: LUZ }, 'una propiedad de otra cuenta: no'); 
   no('ana', { property_name: '' }, 'sin propiedad: no'); no('ana', { mes: '2026-13' }, 'un mes que no existe: no'); no('ana', { mes: '=1' }, 'un mes con otra forma: no');
   ['deposito', 'retencion', 'soporte', 'estado-cuenta', 'contrato', 'longterm'].forEach(k => no('ana', { kind: k, account: 'x' }, 'del socio, solo facturas: ' + k));
   no('conta', {}, 'el contador no sube archivos'); no('hola', {}, 'sin acceso a Mi: no');

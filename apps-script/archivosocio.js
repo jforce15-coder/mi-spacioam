@@ -2,7 +2,8 @@
    Acción «uploadFile». Antes de guardar (sa_uploadFile) se revisa aquí:
    · El administrador (o la llave MI_ADMIN_TOKEN) sube cualquier tipo, de cualquier propiedad.
    · Un socio o su ayudante sube facturas de lo suyo: una propiedad de su cuenta o su cuenta completa. Lo suyo se busca
-     igual que al leer la hoja (lhSuyo_ en leerhojas.js). El nombre de la propiedad se guarda como está en SETUP.
+     igual que al leer la hoja (lhSuyo_ en leerhojas.js). El nombre de la propiedad se guarda como está en SETUP, y el de
+     la cuenta sale de su sesión: el que manda la página no cuenta (pudo cambiarlo en «Mi cuenta» sin recargar).
    · Para todos: PDF o imagen, y datos cortos en una línea.
    Prueba con dobles: .github/archivos-socio.js.
    ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -20,7 +21,8 @@ function sa_subirForma_(body, b) {
   if (typeof body.dataBase64 !== "string" || !body.dataBase64) return "no file data";
   var mime = String(body.mimeType || "").toLowerCase().split(";")[0].trim(), ext = sa_extFromName(body.fileName);
   if (!SA_ARCHIVO_TIPOS_.hasOwnProperty(ext)) ext = Object.keys(SA_ARCHIVO_TIPOS_).filter(function (e) { return SA_ARCHIVO_TIPOS_[e] === mime; })[0] || "";
-  if (!ext || (mime && mime !== "application/octet-stream" && mime !== "application/pdf" && !/^image\/(?!svg)/.test(mime))) return "solo se guardan PDF e imágenes";
+  var pdf = ext === "pdf" && (mime === "application/x-pdf" || mime === "binary/octet-stream");   // así le dicen al PDF algunos navegadores
+  if (!ext || (mime && !pdf && mime !== "application/octet-stream" && mime !== "application/pdf" && !/^image\/(?!svg)/.test(mime))) return "solo se guardan PDF e imágenes";
   b.fileName = "archivo." + ext;   // el nombre final lo arma uploadFile: de aquí solo usa la extensión
   b.mimeType = SA_ARCHIVO_TIPOS_[ext];
   b.dataBase64 = body.dataBase64; b.multiple = !!body.multiple;
@@ -31,15 +33,31 @@ function sa_subirSuyo_(ss, b, ses) {
   if (String((ses.apps && ses.apps.mi) || "") === "contador" || (b.kind && b.kind !== "factura")) return "unauthorized";
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.mes)) return "el mes va como 2026-05";
   var setup = lhLeer_(ss, [SA_TAB_SETUP])[SA_TAB_SETUP] || [], s = lhSuyo_(setup, ses);
-  var esSuya = !!s.duenos[lhNorm_(b.owner)] && /^[0-9A-Za-zÀ-ÿ][\wÀ-ÿ .+\-]*$/.test(b.owner);
   b.kind = "factura"; b.account = b.orderId = "";
-  if (b.scope === "owner") { b.property_name = ""; return esSuya ? "" : "esa cuenta no es tuya"; }
-  if (!esSuya) b.owner = "";
+  if (b.scope === "owner") {
+    b.property_name = ""; b.owner = sa_cuentaNombre_(setup, s, sa_cuentaDe_(s, ses, b.owner));
+    return b.owner ? "" : "no encontré tu cuenta; recarga la página";
+  }
   var nm = lhNorm_(b.property_name);
   if (!nm || !s.nms[nm]) return "esa propiedad no es tuya";
   for (var i = 1; i < setup.length; i++) {
     var nombre = String(setup[i][s.cSetup.nom] || "").trim();
-    if (lhNorm_(nombre) === nm) { b.property_name = nombre; return ""; }
+    if (lhNorm_(nombre) === nm) { b.property_name = nombre; b.owner = sa_cuentaNombre_(setup, s, s.cuentas.filter(function (a) { return a.codes.indexOf(s.primero[nm]) >= 0; })[0]); return ""; }
   }
   return "esa propiedad no es tuya";
+}
+/* La cuenta de quien subió. Casi siempre tiene una; si tiene varias, la que dice la página si es suya, y si no, la de su correo. */
+function sa_cuentaDe_(s, ses, dicho) {
+  var correo = String(ses.email || "").trim().toLowerCase(), n = lhNorm_(dicho);
+  return (s.cuentas.length === 1 && s.cuentas[0])
+    || (n && s.cuentas.filter(function (a) { return a.codes.concat(a.email.split("@")[0]).some(function (x) { return lhNorm_(x) === n; }); })[0])
+    || s.cuentas.filter(function (a) { return a.email && a.email === correo; })[0] || null;
+}
+/* Su nombre como lo arma la app (prettyName en sheets.js): el inicio del correo con mayúscula o, sin correo, el código. */
+function sa_cuentaNombre_(setup, s, cuenta) {
+  if (!cuenta) return "";
+  if (cuenta.email.indexOf("@") < 0) return cuenta.codes[0].replace(/_/g, " ");
+  var correo = cuenta.email;   // como está escrito en SETUP, con sus mayúsculas: así cae en la misma carpeta
+  setup.slice(1).some(function (r) { var c = String(r[s.cSetup.mail] || "").trim(); if (c.toLowerCase() !== cuenta.email) return false; correo = c; return true; });
+  return correo.charAt(0).toUpperCase() + correo.split("@")[0].slice(1);
 }
