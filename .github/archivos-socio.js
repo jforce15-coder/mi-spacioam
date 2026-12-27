@@ -134,6 +134,16 @@ function caja() {
     g.ctl.sinPermiso = true; igual(n(cierra('admin', { aplicar: true })), [true, [2, 2, 0, 2], [1, 1, 0, 1]], 'si Drive no deja, no lo da por cerrado'); g.ctl.sinPermiso = false;
     igual(n(cierra('admin', { aplicar: true })), [true, [2, 1, 1, 0], [1, 1, 1, 0]], 'con «aplicar» quita el enlace'); ok(todos[2].acceso === 'ANYONE_WITH_LINK' && todos.slice(0, 2).every(x => x.acceso === 'PRIVATE') && ve('admin', a.url), 'solo a esos dos tipos: la factura del socio sigue igual, y el estado se abre desde Mi');
     igual(n(cierra('admin')), [false, [2, 0, 0, 0], [1, 0, 0, 0]], 'y después ya no queda ninguno'); g.ctl.conAlguien = true; ok(cierra('admin').tipos['longterm'].con_otras_personas === 1, 'cuenta aparte a los que otra persona alcanza por la carpeta'); }
+  /* las cifras de lo que no toca, y «desde» fuera de la lista */
+  { const g = caja(), cierra = x => g.api('admin', 'cerrarEnlacesConta', x), reg = (tipo, url) => g.tabs['Archivos cargados'].d.push(g.tabs['Archivos cargados'].d[0].map(h => h === 'tipo' ? tipo : h === 'url' ? url : ''));
+    const a = g.sube('admin', { kind: 'estado-cuenta', scope: 'conta', account: 'op-gtq', property_name: '', owner: '', multiple: true }), b = g.sube('admin', { kind: 'longterm', property_name: RUE, multiple: true }), f = g.sube('ana'); reg('soporte', a.url);
+    Object.values(g.archivos).forEach(x => { x.acceso = 'ANYONE_WITH_LINK'; });
+    const lt = [b.url, f.url, 'https://drive.google.com/file/d/suelto-1/view', 'https://drive.google.com/open?id=suelto-1', 'https://otro.test/x', ''].map((url, i) => ({ id: 'L' + i, property_name: RUE, monto: 1, url }));
+    ok(g.api('admin', 'writeRows', { tab: 'Long term', rows: lt }).ok, 'filas de Long term con y sin su archivo en el registro');
+    const r = cierra({ aplicar: true }); igual([r.en_otro_tipo, r.long_term_sin_registro, r.tipos.longterm.archivos, r.tipos.longterm.cerrados, r.tipos['estado-cuenta'].archivos], [{ 'estado-cuenta': 1, longterm: 1 }, 2, 1, 1, 0], 'dice cuántos están también como un tipo de los socios y cuántos comprobantes no están en el registro');
+    ok(['arch-1', 'arch-3'].every(i => g.archivos[i].acceso === 'ANYONE_WITH_LINK') && g.archivos['arch-2'].acceso === 'PRIVATE' && !/suelto|arch-|google|otro\.test/.test(JSON.stringify(r)), 'a esos no les cambia nada, y sigue respondiendo solo cifras');
+    ok([1, 50, -1, 1.5, 'x'].every(desde => { const x = cierra({ desde }); return x.ok === false && /desde/.test(x.error) && !('sigue' in x); }) && cierra({ desde: 0 }).ok && cierra({ desde: '' }).ok, '«desde» fuera de la lista es un error, no un «terminado»');
+    const e = caja(); ok(e.api('admin', 'cerrarEnlacesConta', {}).ok && !e.api('admin', 'cerrarEnlacesConta', { desde: 3 }).ok, 'sin nada en el registro, responde ceros'); }
   const f = c.filas('Archivos cargados')[0]; igual([f.property_name, f.mes, f.orderId], ['=1+1', '-x', '+a'], 'el registro guarda cada texto tal cual');
   c.sube('admin', { property_name: '=1+1', owner: '@o' }); c.sube('admin', { property_name: '=1+1', owner: '@o' });
   c.api('admin', 'saveSetupRaw', { property_id: 'a1', values: { property_id: 'a1', Nota: '=1+1', SPACIOAMFEE: '25%', property_name: RUE } }); const s = c.filas('SETUP')[0];

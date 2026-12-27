@@ -8,7 +8,8 @@
        – contador: todo (Contabilidad cruza todas las propiedades);
        – cualquier otro usuario de Mi (socio o ayudante de socio): solo lo de sus propiedades. Su cuenta se encuentra
          igual que en la app (sheets.js · fromProfile): su correo es el «User email» de la cuenta o uno de sus «secondary
-         user email» (o su user_id es el «Usuario ID»). Gastos operativos y Contabilidad le llegan vacías.
+         user email» (o su user_id es el «Usuario ID»). Gastos operativos, Contabilidad y Long term le llegan vacías, y del
+         registro de archivos no le llegan los tipos privados de Contabilidad (SA_PRIVADOS_ en archivosocio.js).
        – sin sesión: { ok:false, error:"session" } (sa-sesion.js lo lleva al login).
    · Al socio también le llegan los meses del reporte y el tipo de cambio promedio de cada mes (sin nombres de otras
      propiedades), para que su pantalla salga igual que cuando bajaba la hoja entera.
@@ -19,7 +20,7 @@
    ═════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 var LH_PESTANAS_ = ["SETUP", "Resumenconsolidado", "DATABASE", "insumos & gastos", "TC", "Archivos cargados",
   "Gastos operativos", "Depositos cargados", "Contabilidad", "Facturas", "Contratos", "Long term"];
-var LH_SOLO_ADMIN_ = { "Gastos operativos": 1, "Contabilidad": 1 };
+var LH_SOLO_ADMIN_ = { "Gastos operativos": 1, "Contabilidad": 1, "Long term": 1 };   // solo el administrador y el contador
 var LH_TTL_ = 60, LH_TROZO_ = 90000;
 var LH_MESES_ = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
 
@@ -200,13 +201,14 @@ function lhFiltrar_(tab, filas, s) {
     };
   }
   else if (tab === "Archivos cargados") {
-    var cpn = lhCol_(head, ["property_name"]), cs = lhCol_(head, ["scope"]), co = lhCol_(head, ["owner"]);
+    var cpn = lhCol_(head, ["property_name"]), cs = lhCol_(head, ["scope"]), co = lhCol_(head, ["owner"]), ct = lhCol_(head, ["tipo"]);
     si = function (r) {
+      if (ct < 0 || SA_PRIVADOS_.hasOwnProperty(String(r[ct] || "").trim().toLowerCase())) return false;
       var esSocio = cs >= 0 && String(r[cs] || "").trim().toLowerCase() === "owner";
       return esSocio ? (co >= 0 && !!s.duenos[lhNorm_(r[co])]) : prop(cpn)(r);
     };
   }
-  else si = prop(lhCol_(head, ["property_name", "Property_name", "propiedad", "property"]));   // TC, depósitos, facturas, contratos, long term
+  else si = prop(lhCol_(head, ["property_name", "Property_name", "propiedad", "property"]));   // TC, depósitos, facturas, contratos
   return [filas[0]].concat(cuerpo.filter(si));
 }
 
