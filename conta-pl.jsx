@@ -35,16 +35,13 @@
   // ---------- fuentes externas (todas convertidas a USD) ----------
   const toUsd = (v, cur) => (+v || 0) / (/USD/i.test(cur || "") ? 1 : RATE);
   const nrm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  // movimientos de estados de cuenta (local + hoja), sin duplicados
+  // movimientos de los estados de cuenta, los mismos que se ven en «Estados de cuenta»: cuántas veces cuenta una fila repetida se decide ahí (conta-store.js)
   function bankRows() {
-    const out = [], seen = {};
-    const push = (r, ym, acc, cur) => {
+    const out = [];
+    (window.SpacioContaStore ? window.SpacioContaStore.listStatements() : []).forEach(st => (st.rows || []).forEach(r => {
       const d = +r.debit || 0, c = +r.credit || 0; if (!d && !c) return;
-      const k = [acc, ym, r.date, r.doc || "", r.desc || "", d, c].join("|"); if (seen[k]) return; seen[k] = 1;
-      out.push({ ym: String(ym || "").slice(0, 7), tag: r.tag || "", desc: r.desc || r.tag || "", date: r.date || "", debit: toUsd(d, cur), credit: toUsd(c, cur) });
-    };
-    try { (window.SpacioContaStore ? window.SpacioContaStore.listStatements() : []).forEach(st => (st.rows || []).forEach(r => push(r, st.ym, st.accId, st.currency))); } catch (e) {}
-    ((window.SpacioData && window.SpacioData.conta) || []).forEach(r => push(r, r.ym, r.account, r.currency));
+      out.push({ ym: String(st.ym || "").slice(0, 7), tag: r.tag || "", desc: r.desc || r.tag || "", date: r.date || "", debit: toUsd(d, st.currency), credit: toUsd(c, st.currency) });
+    }));
     return out;
   }
   // facturas recibidas: hoja (pestaña Facturas) + lote SAT del navegador
@@ -76,7 +73,7 @@
   const byLabel = (items, key) => { const o = {}; items.forEach(x => { const k = x[key] || "—"; o[k] = (o[k] || 0) + x.usd; }); return Object.keys(o).sort((a, b) => o[b] - o[a]).map(k => ({ label: k, usd: o[k] })); };
   const sumU = (a) => a.reduce((t, x) => t + (x.usd || 0), 0);
 
-  function ContaPLSection({ lang, t, currency, fmt, allProps }) {
+  function ContaPLSection({ lang, dobles, t, currency, fmt, allProps }) {
     const tr = (es, en) => (lang === "es" ? es : en);
     const money = fmt.money;
     const [view, setView] = useState("year");
@@ -97,7 +94,7 @@
       const insumoAuths = {};
       (allProps || []).forEach(p => (p.expenses || []).forEach(e => [e.authProductos, e.authTarifa].filter(Boolean).join(",").split(/[,\s]+/).filter(Boolean).forEach(a => { insumoAuths[a] = 1; })));
       return { bank: bankRows(), rec: receivedInvoices(), emit: issuedGuests(), lt: longTermRows(), insumoAuths };
-    }, [tick, allProps]);
+    }, [tick, allProps, dobles]);
 
     function lineFor(p, y, m) {
       const mo = (p.months || []).find(x => x.y === y && x.m === m && x.present);
@@ -571,6 +568,7 @@
     const [file, setFile] = useState(null);
     const [busy, setBusy] = useState(false);
     const [aviso, setAviso] = useState("");
+    const intento = React.useRef({});   // el mismo archivo reintentado lleva la misma seña: el servidor no guarda otra copia
     const inputRef = React.useRef(null);
     const [open, setOpen] = useState(false);
     const OX = window.SpacioContaOpex;
@@ -581,8 +579,8 @@
       setBusy(true); setAviso("");
       const rec = { kind, ym, concepto: concepto.trim(), monto: n, currency: cur };
       if (file) {   // primero el archivo: si no se guarda, nada se agrega y lo escrito sigue ahí para reintentar
-        let up = null;
-        try { up = await window.SpacioFiles.upload({ kind: "opex", scope: "conta", property_name: "", ym, file, multiple: true }); } catch (e) {}
+        let up = null; if (intento.current.file !== file) intento.current = { file, fid: "g" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) };
+        try { up = await window.SpacioFiles.upload({ kind: "opex", scope: "conta", property_name: "", ym, file, multiple: true, fid: intento.current.fid }); } catch (e) {}
         if (!up || !up.ok || !up.url) {
           setBusy(false);
           setAviso(/PDF/.test((up && up.error) || "") ? tr("No se guardó: el archivo tiene que ser un PDF o una imagen.", "Not saved: the file must be a PDF or an image.")
@@ -591,7 +589,7 @@
         }
         rec.fileUrl = up.url; rec.fileName = file.name;
       }
-      OX.add(rec);
+      OX.add(rec); intento.current = {};
       setConcepto(""); setMonto(""); setFile(null); setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
       reload();
@@ -616,7 +614,7 @@
             {list.map(r => (
               <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: "var(--beige-soft)", borderRadius: 11 }}>
                 <span style={{ flex: 1, fontFamily: "var(--sans)", fontSize: 12.5, color: "var(--ink)", letterSpacing: "0.02em" }}>{r.concepto}</span>
-                {r.fileUrl && <a href={r.fileUrl} target="_blank" rel="noopener noreferrer" title={r.fileName} style={{ color: "var(--fg-muted)", display: "inline-flex" }}><Icon name="file" size={14} stroke="currentColor" /></a>}
+                {r.fileUrl && <button type="button" onClick={async () => { setAviso(""); if (!(await OX.abrir(r))) setAviso(tr("No pudimos abrir el archivo. Intenta otra vez.", "We couldn't open the file. Try again.")); }} title={r.fileName} aria-label={tr("Ver el archivo", "View the file")} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 6, color: "var(--fg-muted)", display: "inline-flex" }}><Icon name="file" size={14} stroke="currentColor" /></button>}
                 <span style={{ fontFamily: "var(--sans)", fontSize: 12.5, fontWeight: 600, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>{r.currency === "GTQ" ? "Q" : "$"}{(+r.monto).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                 <button onClick={() => { OX.remove(r.id); reload(); }} title={tr("Eliminar", "Delete")} style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--fg-muted)", display: "inline-flex", padding: 2 }}><Icon name="x" size={14} stroke="currentColor" /></button>
               </div>

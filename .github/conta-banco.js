@@ -118,7 +118,7 @@ function app(mem, quien, api, datos) {
   const pedidos = [], w = { SpacioData: datos, SASesion: { leer: () => quien && 'x', perfilRapido: () => quien || null }, SpacioWrite: { enabled: () => true, post: async (a, b) => { pedidos.push([a, b]); return api ? api(a, b) : { ok: false, error: 'sin red' }; } } };
   const cx = vm.createContext({ window: w, localStorage: almacen, console, Date, JSON, setTimeout, clearTimeout });
   ['conta-privado.js', 'conta-data.js', 'conta-parse.js', 'conta-store.js', 'conta-live2026.js', 'conta-opex.js'].forEach(f => vm.runInContext(leer(f), cx, { filename: f }));
-  return { w, pedidos, lleno: v => { lleno = v; } };
+  return { w, m: mem, pedidos, lleno: v => { lleno = v; } };
 }
 const ana = { user_id: 'U-ANA', email: 'ana@prueba.test', apps: { mi: 'admin_principal' } }, beto = { user_id: 'U-BETO', email: 'beto@prueba.test', apps: { mi: 'contador' } }, socia = { user_id: 'U-SOCIA', email: 'socia@prueba.test', apps: { mi: 'socio' } };
 const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.test(k)), espera = () => new Promise(r => setTimeout(r, 5));
@@ -284,14 +284,28 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     ok(d && igual([d.agrega, d.quita], [0, 1]) && (await usa(x))[0] === ',Salario,Mía,F-1,1001', 'sin documento y con la misma descripción, aunque cambien mayúsculas o espacios: conserva lo suyo');
     x = await W([mov(1), mov(2)], [mov(1, mia({ desc: 'otra cosa' })), mov(2), mov(3)]); ok((await usa(x))[0] === '101,Salario,Mía,F-1,1001', 'con documento la descripción no importa');
     /* filas iguales */
-    const luz = o => sd(1, Object.assign({ saldo: 0 }, o)), hoja = rows => { const S = x.w.SpacioData; S.conta = datos(q).conta.map((r, i) => Object.assign(r, { savedAt: rows ? rows[i] : 'a' })); return x; }, aqui = () => x.w.SpacioContaStore.getStatement('2026-01', 'op-gtq').rows.length;
+    const luz = o => sd(1, Object.assign({ saldo: 0 }, o)), hoja = rows => { const S = x.w.SpacioData; S.conta = datos(q).conta.map((r, i) => Object.assign(r, { savedAt: rows ? rows[i] : '1/2/2026 10:00:00' })); return x; }, aqui = () => x.w.SpacioContaStore.getStatement('2026-01', 'op-gtq').rows.length;
     x = await W([luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(); d = D(x); ok(aqui() === 3 && d && igual([d.faltan.length, d.sobran.length], [0, 1]), 'dos guardados iguales sin documento ni saldo cuentan como dos: si el banco trae uno, se avisa del otro');
     x = await W([luz(), luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(); ok(D(x) === null, 'y si el banco también trae dos, no hay nada que avisar');
-    x = await W([luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(['a', 'b', 'b']); ok(aqui() === 2 && D(x) === null, 'la misma fila escrita en dos guardados distintos sigue siendo una');
+    x = await W([luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(['1/2/2026 10:00:00', '2/2/2026 9:00:00', '2/2/2026 9:00:00']); ok(aqui() === 2 && D(x) === null, 'la misma fila escrita en dos guardados distintos sigue siendo una');
     for (const [que, hace] of [['sin documento ni saldo', luz], ['con documento y saldo', o => mov(1, o)]]) {
       x = await W([hace(), hace(), mov(2)], [hace(mia()), mov(2)]); hoja(); d = D(x);
       ok(d && igual([d.agrega, d.quita, d.cambia, d.repetidas && d.repetidas.length], [1, 0, 0, 1]), 'el banco trae dos filas idénticas y aquí hay una, ' + que + ': se avisa');
       const r = await usa(x); hoja(); ok(r && r.length === 3 && /Salario,Mía,F-1/.test(r[0]) && aqui() === 3 && D(x) === null, 'y al usar la del banco quedan las dos, sin volver a avisar'); }
+    /* una fila repetida: cuántas veces cuenta, igual en el estado de cuenta y en el Resumen, y nunca cambia callado */
+    { const pl = leer('conta-pl.jsx').match(/  function bankRows\(\) \{[\s\S]*?\n  \}\n/)[0], resumen = () => new Function('window', 'toUsd', pl + 'return bankRows();')(x.w, v => +v || 0).filter(r => r.ym === '2026-01').reduce((t, r) => t + r.debit, 0), total = () => x.w.SpacioContaStore.getStatement('2026-01', 'op-gtq').rows.reduce((t, r) => t + (+r.debit || 0), 0);
+      const pend = () => (x.w.SpacioContaStore.dobles ? x.w.SpacioContaStore.dobles() : []).filter(z => z.ym === '2026-01' && z.accId === 'op-gtq'), H = '1/2/2026 10:00:00', DIA = '1/2/2026', conSaldo = o => mov(1, Object.assign({ doc: '' }, o));
+      const caso = async (hace, cuando) => { x = await W([mov(2)], [hace(mia()), hace(), mov(2)]); hoja([].concat(cuando, cuando).slice(0, 2).concat(H)); return [aqui(), total(), resumen(), pend().map(z => z.veces)]; };
+      ok(igual(await caso(conSaldo, H), [2, 30, 30, [2]]), 'dos filas idénticas con saldo cuentan una vez y se pregunta; el Resumen da lo mismo'); ok(igual(await caso(o => mov(1, o), H), [2, 30, 30, [2]]), 'con documento, igual');
+      ok(igual(await caso(luz, H), [3, 40, 40, []]), 'sin documento ni saldo y del mismo guardado, con su hora: son dos en los dos lados'); ok(igual(await caso(luz, [H, '2/2/2026 9:00:00']), [2, 30, 30, []]), 'de dos guardados distintos: una');
+      ok(igual(await caso(luz, DIA), [2, 30, 30, [2]]) && igual(await caso(luz, ''), [2, 30, 30, [2]]), 'si del guardado solo se sabe el día, o nada: una, y se pregunta');
+      for (const [que, hace] of [['con saldo', conSaldo], ['sin documento ni saldo', luz]]) { await caso(hace, DIA); const S = x.w.SpacioContaStore, e = S.getStatement('2026-01', 'op-gtq'); e.rows[1].tag = 'Otro'; await S.saveStatement(e, true);
+        ok(datos(q).conta.length === 3 && pend().length === 1 && total() === 30, que + ': editar otra fila sin haber respondido no borra la repetida ni cambia el total');
+        x.w.SpacioData.conta = datos(q).conta.map(r => Object.assign(r, { savedAt: H })); delete x.m['sa-conta-stmt-2026-01|op-gtq']; ok(aqui() === 2 && total() === 30 && resumen() === 30 && pend().length === 1, que + ': y al volver a abrir sigue preguntando');
+        await S.responderDoble(pend()[0], 2); ok(aqui() === 3 && total() === 40 && resumen() === 40 && !pend().length, '«Son 2»: cuentan las dos'); await caso(hace, DIA); await x.w.SpacioContaStore.responderDoble(pend()[0], 1); ok(aqui() === 2 && total() === 30 && !pend().length, '«Es una»: queda una y no se vuelve a preguntar'); }
+      { await caso(conSaldo, H); const S = x.w.SpacioContaStore, e = S.getStatement('2026-01', 'op-gtq'); await S.saveStatement(e, true); await S.responderDoble(pend()[0], 1); ok(datos(q).conta.length === 2, 'si el mes ya se editó aquí, la respuesta también llega a la hoja');
+        await x.w.SpacioContaPrivado.sincronizar(); const otro = app({}, ana, (a, b) => q.api(Object.assign({ action: a, session: 'juan' }, b)), datos(q)); await otro.w.SpacioContaPrivado.sincronizar(); ok(/"1\/2"/.test(otro.m['sa-conta-dobles'] || ''), 'y vale en otro navegador'); }
+      const cj = leer('conta.jsx'); ok(/isAdmin && \(subtab === "estados" \|\| subtab === "pl"\) && <ContaDobles /.test(cj), 'el aviso sale en Estados de cuenta y en el Resumen, solo para el administrador'); }
     { const S = x.w.SpacioContaStore, copia2 = { ym: '2026-01', accId: 'op-gtq', rows: [luz(), luz(), mov(2)] }; x = await W([luz(), mov(2)], [luz(), mov(2)]); hoja(); ok(x.w.SpacioContaStore.difiere(copia2) === true && S, 'una copia de este navegador con dos iguales no se da por igual a la hoja que tiene una'); }
     const jsx = leer('conta.jsx'), f = new Function('return ' + jsx.match(/function contaBancoQueCambia\([\s\S]*?\n\}/)[0])(), dice = f({ agrega: 2, quita: 3, cambia: 1, conEtiqueta: 2, conFactura: 1 }, es => es);
     ok(/agrega 2 y quita 3/.test(dice) && /De los que quita, 2 tienen etiqueta y 1 factura/.test(dice) && /Parece un cambio de formato/.test(jsx), 'la confirmación lo dice antes de elegir'); }

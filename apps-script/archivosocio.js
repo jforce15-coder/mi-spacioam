@@ -25,8 +25,40 @@ function sa_subirForma_(body, b) {
   if (!ext || (mime && !pdf && mime !== "application/octet-stream" && mime !== "application/pdf" && !/^image\/(?!svg)/.test(mime))) return "solo se guardan PDF e imágenes";
   b.fileName = "archivo." + ext;   // el nombre final lo arma uploadFile: de aquí solo usa la extensión
   b.mimeType = SA_ARCHIVO_TIPOS_[ext];
+  b.fid = /^[A-Za-z0-9-]{6,60}$/.test(String(body.fid || "")) ? String(body.fid) : "";   // la seña de este intento
   b.dataBase64 = body.dataBase64; b.multiple = !!body.multiple;
   return "";
+}
+/* ── Los archivos de los gastos de Contabilidad («opex») son privados: no se comparten por enlace. Los entrega «verArchivoGasto»
+   al administrador principal y al contador, con su sesión, y solo si están en el registro como de un gasto. ── */
+function sa_archivoId_(url) { var m = String(url || "").match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]+)/); return m ? m[1] : ""; }
+/* Las filas del registro (de abajo hacia arriba) de un archivo de gasto. */
+function sa_gastoEnRegistro_(ss, url) {
+  var sh = ss.getSheetByName(SA_FILES_TAB), id = sa_archivoId_(url), out = []; if (!sh || !id) return out;
+  var map = sa_headerMap(sh), d = sh.getDataRange().getValues();
+  for (var r = d.length - 1; r >= 1; r--) if (String(d[r][map["tipo"]]) === "opex" && sa_archivoId_(d[r][map["url"]]) === id) out.push(r + 1);
+  return out;
+}
+function sa_verGastoOp_(body, ses) {
+  if (!ses) return { ok: false, error: "session" };
+  var rol = String((ses.apps && ses.apps.mi) || "");
+  if (rol !== "admin_principal" && rol !== "contador") return { ok: false, error: "unauthorized" };
+  if (!sa_gastoEnRegistro_(SpreadsheetApp.openById(SA_SHEET_ID), body.url).length) return { ok: false, error: "ese archivo no es de un gasto" };
+  var f = DriveApp.getFileById(sa_archivoId_(body.url)), blob = f.getBlob(), bytes = blob.getBytes();
+  if (f.isTrashed()) return { ok: false, error: "ese archivo está en la papelera" };
+  if (bytes.length > 15 * 1024 * 1024) return { ok: false, error: "el archivo es demasiado grande para verlo aquí" };
+  return { ok: true, nombre: f.getName(), mime: blob.getContentType() || "application/octet-stream", b64: Utilities.base64Encode(bytes) };
+}
+/* Al quitar un gasto: su archivo, a la papelera de Drive (nunca borrado del todo), y fuera del registro. Si otro gasto usa el mismo
+   archivo, se queda. Si Drive no deja, da error y el gasto tampoco se quita: la página lo vuelve a intentar. */
+function sa_gastoArchivoFuera_(ss, url, id) {
+  var filas = sa_gastoEnRegistro_(ss, url), fid = sa_archivoId_(url); if (!filas.length) return 0;
+  var sh = ss.getSheetByName(SA_OPEX_TAB), map = sh ? sa_headerMap(sh) : {}, d = sh ? sh.getDataRange().getValues() : [];
+  if (d.slice(1).some(function (f) { return String(f[map["id"]]) !== id && sa_archivoId_(f[map["url"]]) === fid; })) return 0;
+  var file = null; try { file = DriveApp.getFileById(fid); } catch (e) {}   // ya no existe
+  if (file) file.setTrashed(true);
+  filas.forEach(function (r) { ss.getSheetByName(SA_FILES_TAB).deleteRow(r); });
+  return 1;
 }
 /* Lo que sube un socio: una factura, con su mes, y de lo suyo. */
 function sa_subirSuyo_(ss, b, ses) {

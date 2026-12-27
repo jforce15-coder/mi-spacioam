@@ -228,7 +228,7 @@
     // sube un archivo; resuelve con el registro creado
     upload: async function (params) {
       // params: { kind, scope, owner, property_name, ym, file, multiple, monto, cuenta, fecha }
-      var fid = "f" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+      var fid = params.fid || "f" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       var multiple = params.multiple != null ? params.multiple : (params.kind === "deposito");
       var rec = {
         fid: fid,

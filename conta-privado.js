@@ -18,6 +18,7 @@
     aprendido: Object.assign({ k: "sa-conta-learn" }, objeto),
     longterm: Object.assign({ k: "sa-lt-map" }, objeto),
     banco: Object.assign({ k: "sa-conta-banco" }, objeto),
+    dobles: Object.assign({ k: "sa-conta-dobles" }, objeto),
     emitidas: { k: "sa-fact-emit-cats", de: v => { const m = {}; (v || []).forEach(c => { m[c] = c; }); return m; }, a: m => Object.keys(m) },
   };
   const tipoDe = k => Object.keys(APRENDE).find(t => APRENDE[t].k === k);

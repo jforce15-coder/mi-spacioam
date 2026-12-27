@@ -55,25 +55,36 @@
   }
 
   function remove(id) {
-    const arr = readLocal().filter(r => r.id !== id);
-    // tombstone si el registro vive en el backend
-    if (backendRows().some(r => r.id === id)) arr.push({ id, deleted: true, ts: Date.now(), pend: true });
+    const era = records().find(r => r.id === id) || {}, arr = readLocal().filter(r => r.id !== id);
+    // queda la marca hasta que la hoja confirme que lo quitó: la fila, y su archivo a la papelera
+    arr.push({ id, deleted: true, fileUrl: era.fileUrl || "", ts: Date.now(), pend: true });
     writeLocal(arr);
-    backendRemove(id);
+    backendRemove(id, era.fileUrl);
+  }
+  /* El archivo de un gasto es privado: se pide con la sesión (acción verArchivoGasto) y se abre en otra pestaña. Responde si se pudo. */
+  async function abrir(r) {
+    const w = window.open("", "_blank");
+    try {
+      const x = await window.SpacioWrite.post("verArchivoGasto", { url: r.fileUrl });
+      if (!x || !x.ok || !x.b64) throw new Error("sin archivo");
+      const href = URL.createObjectURL(new Blob([Uint8Array.from(atob(x.b64), c => c.charCodeAt(0))], { type: x.mime }));
+      if (w && !w.closed) w.location.href = href; else window.open(href, "_blank");
+      return true;
+    } catch (e) { if (w) w.close(); return false; }
   }
   // llegó a la hoja: deja de estar pendiente
   function guardado(id) { writeLocal(readLocal().map(l => { if (l.id === id) l.pend = false; return l; })); }
-  function backendRemove(id) {
+  function backendRemove(id, url) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        return window.SpacioWrite.post("deleteContaOpex", { id }).then(x => { if (x && x.ok) guardado(id); }).catch(() => {});
+        return window.SpacioWrite.post("deleteContaOpex", { id, url: url || "" }).then(x => { if (x && x.ok) guardado(id); }).catch(() => {});
       }
     } catch (e) {}
   }
   // vuelve a mandar lo que no llegó a la hoja
   function reintentar() {
     const ya = {}; backendRows().forEach(r => { ya[r.id] = 1; });
-    return Promise.all(readLocal().filter(r => r && r.id && (r.pend != null ? r.pend : !r.deleted && !ya[r.id])).map(r => (r.deleted ? backendRemove(r.id) : backendSave(r))));
+    return Promise.all(readLocal().filter(r => r && r.id && (r.pend != null ? r.pend : !r.deleted && !ya[r.id])).map(r => (r.deleted ? backendRemove(r.id, r.fileUrl) : backendSave(r))));
   }
 
   function backendSave(r) {
@@ -87,5 +98,5 @@
     } catch (e) {}
   }
 
-  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, reintentar, RATE };
+  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, abrir, reintentar, RATE };
 })();

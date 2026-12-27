@@ -11,7 +11,7 @@ const igual = (a, b, m) => { const x = JSON.stringify(a), y = JSON.stringify(b);
 const A = 'ana.inventada@prueba.test', A2 = 'ayudante@prueba.test', B = 'beto@prueba.test', RUE = 'Z4 - Rue - 301', LUZ = 'Z10 - Luz - 506';
 
 function caja() {
-  const formulas = [], drive = {}, cache = {}, props = { MI_ADMIN_TOKEN: 'llave-inventada' };
+  const formulas = [], drive = {}, archivos = {}, ctl = {}, cache = {}, props = { MI_ADMIN_TOKEN: 'llave-inventada' };
   const entra = v => {
     if (typeof v !== 'string' || v === '') return v;
     if (v[0] === "'") return v.slice(1);
@@ -37,16 +37,19 @@ function caja() {
   pon('DATABASE', [['code', 'guest_first_name', 'guest_phone', 'nights'], ['HM1', 'Eva', '', 2]]);
   const ss = { getName: () => 'mi', getSpreadsheetTimeZone: () => 'America/Guatemala', getSheets: () => Object.values(tabs), getSheetByName: n => tabs[n] || null, insertSheet: n => pon(n, [[]]) };
   const carpeta = (ruta) => ({ getName: () => ruta.split('/').pop(), getFoldersByName: n => { let si = true; return { hasNext: () => si, next: () => { si = false; return carpeta(ruta + '/' + n); } }; }, createFolder: n => carpeta(ruta + '/' + n),
-    getFilesByName: n => { const k = ruta + '/' + n; let si = !!drive[k]; return { hasNext: () => si, next: () => { si = false; return { setTrashed: () => { delete drive[k]; } }; } }; },
-    createFile: b => { drive[ruta + '/' + b.n] = b.m; return { getUrl: () => 'https://drive.prueba/' + Object.keys(drive).length, setSharing() {} }; } });
+    getFilesByName: n => { const l = Object.values(archivos).filter(a => a.k === ruta + '/' + n && !a.papelera); return { hasNext: () => l.length > 0, next: () => l.shift().f }; },
+    createFile: b => { const id = 'arch-' + (Object.keys(archivos).length + 1), a = archivos[id] = { k: ruta + '/' + b.n, acceso: 'PRIVATE', papelera: false }; drive[a.k] = b.m;
+      a.f = { getId: () => id, getName: () => b.n, getUrl: () => 'https://drive.google.com/file/d/' + id + '/view', setSharing: x => { if (!ctl.sinPermiso) a.acceso = x; }, getSharingAccess: () => ctl.sinPermiso ? 'ANYONE_WITH_LINK' : a.acceso, isTrashed: () => a.papelera,
+        setTrashed: () => { if (ctl.sinPapelera) throw new Error('Drive'); a.papelera = true; delete drive[a.k]; }, getBlob: () => ({ getBytes: () => b.b, getContentType: () => b.m }) };
+      return a.f; } });
   const lock = { hasLock: () => false, tryLock: () => true, waitLock() {}, releaseLock() {} };
   const ctx = { console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Object, Array, RegExp, Map, Error, isNaN, parseFloat, parseInt,
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); } }) },
     CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = String(v); }, getAll: ks => Object.fromEntries(ks.filter(k => k in cache).map(k => [k, cache[k]])), putAll: m => Object.assign(cache, m), remove() {} }) },
     LockService: { getUserLock: () => lock, getScriptLock: () => lock }, ContentService: { createTextOutput: s => ({ getContent: () => s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     Utilities: { DigestAlgorithm: { MD5: 'md5', SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' }, computeDigest: (a, t) => Array.from(crypto.createHash(a).update(String(t)).digest()), base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'),
-      base64Decode: s => Array.from(Buffer.from(s, 'base64')), newBlob: (b, m, n) => ({ b, m, n }), formatDate: d => new Date(d).toISOString().slice(0, 10) },
-    SpreadsheetApp: { openById: () => ss, flush() {} }, DriveApp: { getFolderById: () => carpeta(''), Access: {}, Permission: {} }, Session: { getScriptTimeZone: () => 'America/Guatemala' }, Logger: { log() {} } };
+      base64Decode: s => Array.from(Buffer.from(s, 'base64')), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: (b, m, n) => ({ b, m, n }), formatDate: d => new Date(d).toISOString().slice(0, 10) },
+    SpreadsheetApp: { openById: () => ss, flush() {} }, DriveApp: { getFolderById: () => carpeta(''), getFileById: id => { if (!archivos[id]) throw new Error('no existe'); return archivos[id].f; }, Access: { PRIVATE: 'PRIVATE', ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, Permission: {} }, Session: { getScriptTimeZone: () => 'America/Guatemala' }, Logger: { log() {} } };
   vm.createContext(ctx);
   ['Escrituradesdeapp.js', 'IdsGastos.js', 'sesion.js', 'cupo.js', 'enlaces.js', 'fichasocio.js', 'leerhojas.js', 'Actualizacion.js', 'archivosocio.js', 'contabanco.js', 'otrashojas.js'].filter(f => fs.existsSync(path.join(DIR, f)))
     .forEach(f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f }));
@@ -57,7 +60,7 @@ function caja() {
   ctx.sesionDe_ = b => SES[b && b.session] || null; ctx.registrarAcceso_ = () => {};
   const api = (session, action, b) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(Object.assign({ session, action }, b)) } }).getContent());
   const filas = n => { const d = (tabs[n] || { d: [[]] }).d; return d.slice(1).map(f => Object.fromEntries(d[0].map((h, i) => [h, f[i] ?? '']))); };
-  return { ctx, api, tabs, filas, formulas, drive, sube: (s, b) => api(s, 'uploadFile', Object.assign({ kind: 'factura', scope: 'property', owner: 'Ana.inventada', property_name: RUE, mes: '2026-10', fileName: 'mi factura.PDF', mimeType: 'application/pdf', dataBase64: 'eHg=' }, b)) };
+  return { ctx, api, tabs, filas, formulas, drive, archivos, ctl, sube: (s, b) => api(s, 'uploadFile', Object.assign({ kind: 'factura', scope: 'property', owner: 'Ana.inventada', property_name: RUE, mes: '2026-10', fileName: 'mi factura.PDF', mimeType: 'application/pdf', dataBase64: 'eHg=' }, b)) };
 }
 
 /* 1 · lo de siempre */
@@ -100,6 +103,20 @@ function caja() {
     igual([r1.ok, r1.fileName, r1.folder, r2.fileName, r3.fileName], [true, 'Gasto operativo - 2026-10.pdf', '2026-10', 'Gasto operativo - 2026-10.jpg', 'Gasto operativo - 2026-10 (2).pdf'], 'el administrador adjunta el archivo de un gasto operativo, y ninguno pisa a otro');
     ok(Object.keys(g.drive).every(k => /\/Gastos operativos\/2026-10\//.test(k)) && g.filas('Archivos cargados').every(x => x.tipo === 'opex' && !x.owner && !x.property_name && x.url), 'queda en su carpeta y en el registro, sin propiedad ni socio');
     ok(['ana', 'ayuda', 'conta', 'hola', ''].every(q => !g.sube(q, op()).ok) && !g.sube('admin', op({ mes: 'x' })).ok && !g.sube('admin', op({ fileName: 'x.html', mimeType: 'text/html' })).ok && Object.keys(g.drive).length === 3, 'nadie más puede, y sin su mes o si no es PDF ni imagen tampoco'); }
+  /* el archivo de un gasto: privado, sin copias y a la papelera al quitarlo */
+  { const g = caja(), op = b => Object.assign({ kind: 'opex', scope: 'conta', owner: '', property_name: '', multiple: true, fid: 'gprueba-0001' }, b), vivos = () => Object.values(g.archivos).filter(a => !a.papelera).length, regs = () => g.filas('Archivos cargados').filter(x => x.tipo === 'opex').length;
+    const u = g.sube('admin', op()), u2 = g.sube('admin', op()); ok(u.ok && u2.url === u.url && vivos() === 1 && regs() === 1, 'reintentar el mismo archivo tras perder la respuesta no deja una segunda copia');
+    ok(g.sube('admin', op({ fid: 'gprueba-0002' })).url !== u.url && vivos() === 2, 'otro archivo sí es otro');
+    g.tabs['Archivos cargados'].d.splice(1, 1); ok(g.sube('admin', op()).url === u.url && regs() === 2, 'si se cortó antes de anotarlo en el registro, el reintento lo anota');
+    ok(Object.values(g.archivos).every(a => a.acceso === 'PRIVATE'), 'no queda abierto por enlace'); g.sube('ana'); ok(Object.values(g.archivos).pop().acceso === 'ANYONE_WITH_LINK', 'los demás tipos siguen igual');
+    const ve = (q, url) => g.api(q, 'verArchivoGasto', { url }); ok(['admin', 'conta'].every(q => { const x = ve(q, u.url); return x.ok && x.b64 === 'eHg=' && x.mime === 'application/pdf'; }), 'el administrador y el contador lo ven desde Mi');
+    ok(['ana', 'ayuda', 'hola', ''].every(q => !ve(q, u.url).ok && !ve(q, u.url).b64), 'nadie más'); ok(!ve('admin', Object.values(g.archivos).pop().f.getUrl()).ok && !ve('admin', 'https://drive.google.com/file/d/otro/view').ok && !ve('admin', '').ok, 'y por ahí solo salen archivos de gastos');
+    const pon = (id, url) => g.api('admin', 'writeContaOpex', { id, concepto: 'x', monto: 1, ym: '2026-10', url }), quita = (id, url) => g.api('admin', 'deleteContaOpex', { id, url });
+    pon('g1', u.url); pon('g2', u.url); quita('g1', u.url); ok(vivos() === 3 && g.filas('Gastos operativos').length === 1, 'si otro gasto usa el mismo archivo, se queda');
+    g.ctl.sinPapelera = true; ok(!quita('g2', u.url).ok && g.filas('Gastos operativos').length === 1, 'si Drive no deja, el gasto tampoco se quita: se reintenta'); g.ctl.sinPapelera = false;
+    ok(quita('g2', u.url).ok && g.archivos['arch-1'].papelera && vivos() === 2 && regs() === 1 && !g.filas('Gastos operativos').length, 'quitar un gasto manda su archivo a la papelera'); ok(quita('g2', u.url).ok && !ve('admin', u.url).ok, 'repetirlo no da error y el archivo ya no se ve');
+    ok(quita('nunca-llego', Object.values(g.archivos)[1].f.getUrl()).ok && Object.values(g.archivos)[1].papelera, 'también si el gasto no llegó a la hoja'); quita('nunca-llego', Object.values(g.archivos)[2].f.getUrl()); ok(!Object.values(g.archivos)[2].papelera, 'y nunca el archivo de otra cosa');
+    g.ctl.sinPermiso = true; ok(!g.sube('admin', op({ fid: 'gprueba-0003' })).ok && vivos() === 1, 'si no se puede dejar privado, no se guarda y se dice'); }
   const f = c.filas('Archivos cargados')[0]; igual([f.property_name, f.mes, f.orderId], ['=1+1', '-x', '+a'], 'el registro guarda cada texto tal cual');
   c.sube('admin', { property_name: '=1+1', owner: '@o' }); c.sube('admin', { property_name: '=1+1', owner: '@o' });
   c.api('admin', 'saveSetupRaw', { property_id: 'a1', values: { property_id: 'a1', Nota: '=1+1', SPACIOAMFEE: '25%', property_name: RUE } }); const s = c.filas('SETUP')[0];
@@ -123,14 +140,21 @@ function caja() {
 /* 4 · el formulario de Contabilidad: dice la verdad si el archivo no se guardó */
 (async () => {
   const js = fs.readFileSync(path.join(DIR, '..', 'conta-pl.jsx'), 'utf8'), cuerpo = js.match(/const submit = async \(\) => \{([\s\S]*?)\n    \};\n/)[1];
-  const envia = async (subir, file) => { const g = { agregados: [], aviso: '', limpio: false }, set = k => v => { g[k] = v; };
+  const envia = async (subir, file, intento = { current: {} }) => { const g = { agregados: [], aviso: '', limpio: false }, set = k => v => { g[k] = v; };
     global.window = { SpacioFiles: { upload: subir } };
-    await new (Object.getPrototypeOf(async () => {}).constructor)('monto', 'concepto', 'kind', 'ym', 'cur', 'file', 'inputRef', 'OX', 'reload', 'tr', 'setBusy', 'setAviso', 'setConcepto', 'setMonto', 'setFile', cuerpo)('100', 'Oficina', 'opex', '2026-10', 'GTQ', file, { current: null }, { add: r => g.agregados.push(r) }, () => {}, es => es, set('ocupado'), set('aviso'), () => { g.limpio = true; }, () => {}, () => {});
+    await new (Object.getPrototypeOf(async () => {}).constructor)('monto', 'concepto', 'kind', 'ym', 'cur', 'file', 'intento', 'inputRef', 'OX', 'reload', 'tr', 'setBusy', 'setAviso', 'setConcepto', 'setMonto', 'setFile', cuerpo)('100', 'Oficina', 'opex', '2026-10', 'GTQ', file, intento, { current: null }, { add: r => g.agregados.push(r) }, () => {}, es => es, set('ocupado'), set('aviso'), () => { g.limpio = true; }, () => {}, () => {});
     return g; };
-  const c = caja(), pdf = { name: 'recibo.pdf', type: 'application/pdf' }, real = async p => { const r = c.sube('admin', { kind: p.kind, scope: p.scope, owner: '', property_name: p.property_name, mes: p.ym, multiple: p.multiple, fileName: p.file.name, mimeType: p.file.type }); return r.ok ? { ok: true, url: r.url } : { ok: false, error: r.error }; };
+  const c = caja(), pdf = { name: 'recibo.pdf', type: 'application/pdf' }, real = async p => { const r = c.sube('admin', { kind: p.kind, scope: p.scope, owner: '', property_name: p.property_name, mes: p.ym, multiple: p.multiple, fid: p.fid, fileName: p.file.name, mimeType: p.file.type }); return r.ok ? { ok: true, url: r.url } : { ok: false, error: r.error }; };
   let g = await envia(real, pdf); ok(g.agregados.length === 1 && /^https:/.test(g.agregados[0].fileUrl || '') && g.agregados[0].fileName === 'recibo.pdf' && !g.aviso && g.limpio, 'el gasto queda con su archivo');
   for (const [que, f] of [['el servidor no lo recibe', async () => ({ ok: false, error: 'backend' })], ['no hay conexión', async () => { throw new Error('red'); }], ['responde sin dirección', async () => ({ ok: true, url: '' })]]) {
     g = await envia(f, pdf); ok(!g.agregados.length && /no se guardó/.test(g.aviso) && !g.limpio && g.ocupado === false, que + ': lo dice, no agrega nada y deja lo escrito para reintentar'); }
+  { const it = { current: {} }, antes = Object.keys(c.drive).length; g = await envia(async p => { await real(p); return { ok: false, timeout: true }; }, pdf, it); ok(!g.agregados.length && /no se guardó/.test(g.aviso), 'se perdió la respuesta: lo dice');
+    g = await envia(real, pdf, it); ok(g.agregados.length === 1 && Object.keys(c.drive).length === antes + 1 && !it.current.fid, 'y al intentar otra vez queda un solo archivo'); }
+  /* quitar un gasto que la hoja todavía no trae en esta visita: queda la marca con su archivo hasta que se confirme */
+  { const m = {}, pedidos = [], w = { SpacioData: { contaOpex: [] }, SpacioWrite: { enabled: () => true, post: async (a, b) => { pedidos.push([a, b]); return { ok: w.red }; } } };
+    vm.runInNewContext(fs.readFileSync(path.join(DIR, '..', 'conta-opex.js'), 'utf8'), { window: w, localStorage: { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = v; } }, Date, Math, JSON, Object, Promise });
+    const O = w.SpacioContaOpex, r = O.add({ ym: '2026-10', monto: 1, fileUrl: 'u-1' }); O.remove(r.id); await new Promise(s => setTimeout(s, 5)); w.red = true; await O.reintentar();
+    const q = pedidos.filter(p => p[0] === 'deleteContaOpex'); ok(q.length === 2 && q.every(p => p[1].id === r.id && p[1].url === 'u-1') && !O.records().length, 'quitar un gasto se reintenta hasta que la hoja lo confirme, con su archivo'); await O.reintentar(); ok(pedidos.length === 3, 'y no más'); }
   g = await envia(real, { name: 'x.html', type: 'text/html' }); ok(!g.agregados.length && /PDF o una imagen/.test(g.aviso), 'si no es PDF ni imagen, dice por qué');
   g = await envia(real, null); ok(g.agregados.length === 1 && !g.agregados[0].fileUrl && !g.aviso, 'sin archivo, se agrega como siempre');
   process.exit(fallo);

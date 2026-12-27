@@ -120,7 +120,7 @@ function contaVista_(sh, ym, cuenta, zona) {
   var iYm = h.indexOf("ym"), iCuenta = h.indexOf("account");
   return filas.filter(function (f, i) { return i > 0 && cbTexto_(vals[i][iYm], zona, "yyyy-MM") === ym && String(vals[i][iCuenta]).trim() === cuenta; }).map(function (f) {
     return { ym: ym, account: cuenta, currency: v(f, "currency"), date: v(f, "date"), doc: v(f, "doc"), desc: v(f, "desc"), debit: lhNum_(v(f, "debe")), credit: lhNum_(v(f, "haber")), saldo: lhNum_(v(f, "saldo")),
-      tt: v(f, "tt"), tag: v(f, "tag"), category: v(f, "categoria"), factura: v(f, "factura"), pdfUrl: v(f, "pdf_url") };
+      tt: v(f, "tt"), tag: v(f, "tag"), category: v(f, "categoria"), factura: v(f, "factura"), pdfUrl: v(f, "pdf_url"), savedAt: v(f, "savedAt") };
   });
 }
 /* La huella de un mes: cambia si cambia un movimiento, su etiqueta, su categoría o su factura; vacío = "0". La página hace la
@@ -160,12 +160,12 @@ function cbFaltan_(rows, hay) {
 }
 
 /* ── Lo que Contabilidad aprende: qué etiqueta lleva cada texto del banco, las categorías propias de facturas emitidas y de
-   qué propiedad es cada depositante de Long term, y en qué meses eligió quedarse con lo guardado aunque el banco diga otra cosa. Vive en su pestaña de la hoja de Mi (la crea este
+   qué propiedad es cada depositante de Long term, y en qué meses eligió quedarse con lo guardado aunque el banco diga otra cosa, y si dos filas iguales son una o dos. Vive en su pestaña de la hoja de Mi (la crea este
    código), que leerHojas no entrega. La leen quienes ven Contabilidad; la escribe solo quien la edita.
    body.cambios: [{ tipo, clave, valor, antes }]; «antes» es lo último que ese navegador supo de la hoja ("" si nada). Un
    cambio entra si la hoja sigue así; si ya hay otra cosa, se queda la de la hoja. Responde todo lo guardado.
    Clave y valor van como texto JSON: la hoja no los vuelve número, fecha ni fórmula. ── */
-var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1, banco: 1 };
+var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1, banco: 1, dobles: 1 };
 function contaPreferenciasOp_(body, ses) {
   if (!ses) return { ok: false, error: "session" };
   var rol = String((ses.apps && ses.apps.mi) || ""), cambios = body.cambios || [];

@@ -62,7 +62,9 @@
     ordenar();
     const s = leer(PREFIX + key(ym, accId));
     if (s && !s.borrado) return s;
-    return (!s && backendStatement(ym, accId)) || (window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId)) || null;
+    const b = !s && backendStatement(ym, accId); if (b) return b;
+    const L = (window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId)) || null;
+    return L && Object.assign({}, L, { rows: contar(ym, accId, L.rows) });
   }
 
   /* Con la hoja recién leída, cada copia de este navegador:
@@ -205,6 +207,46 @@
       if (soloEtiquetas && r.source === "sheet") return Object.assign({}, r, { category: r.category || (c.tag === r.tag ? c.category : "") || "", factura: c.factura, reviewed: true });
       return Object.assign({}, r, c.tag || c.category ? c : { factura: c.factura });
     });
+    const van = {}; s.rows.forEach(r => { const k = claveDoble(ym, accId, r); van[k] = (van[k] || 0) + 1; });   // quien elige la del banco ya dijo cuántas son
+    anotarDobles(Object.keys(van).filter(k => van[k] > 1).map(k => [k, van[k] + "/" + van[k]]));
+    return saveStatement(s, true);
+  }
+
+  /* Cuántas veces cuenta una fila repetida (fecha, documento, descripción, montos y saldo iguales). La usan el estado de cuenta y el
+     Resumen (bankRows en conta-pl.jsx lee de aquí):
+     · escrita en dos guardados distintos: una.  · sin documento ni saldo, en el mismo guardado (con su hora): cada una.
+     · con documento o saldo, o si del guardado solo se sabe el día: una, y se le pregunta al administrador (dudosa: cuántas hay).
+       Lo que responde vive en la hoja (contaPreferencias) y manda desde entonces. Una fila sin responder se guarda las veces que está. */
+  const DOBLES = "sa-conta-dobles";          // movimiento → "cuántas son/cuántas había"; "?/n": sin responder
+  const claveDoble = (ym, accId, r) => [ym, accId, movimiento(Object.assign({}, r, { date: fechaIgual(r.date, ym) })), String(r.desc || "").trim()].join("|").slice(0, 1900);
+  function anotarDobles(pares) { if (!pares.length) return; const m = leer(DOBLES) || {}; pares.forEach(([k, v]) => { m[k] = v; }); poner(DOBLES, m); if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio(); }
+  function contar(ym, accId, filas, guardadoDe) {
+    const dicho = leer(DOBLES) || {}, grupos = new Map(), out = [];
+    (filas || []).forEach(r => { const k = [r.date, r.doc, r.desc, r.debit, r.credit, r.saldo].join("|"); if (!grupos.has(k)) { grupos.set(k, []); out.push(k); } grupos.get(k).push(r); });
+    return [].concat(...out.map(k => {
+      const rs = grupos.get(k); if (rs.length < 2) return rs;
+      const veces = {}, lote = r => (guardadoDe ? guardadoDe(r) : "ahora 0:00"); rs.forEach(r => { const g = lote(r); veces[g] = (veces[g] || 0) + 1; });
+      const mas = Math.max(...Object.values(veces)), [son, de] = String(dicho[claveDoble(ym, accId, rs[0])] || "").split("/");
+      const seguras = sinSenas(rs[0]) && son !== "?" ? Math.max(1, ...Object.keys(veces).filter(g => /\d:\d\d/.test(g)).map(g => veces[g])) : 1;
+      const respondio = +son > 0 && +de === mas, n = respondio ? Math.min(+son, mas) : seguras, dudosa = !respondio && mas > seguras ? mas : 0;
+      // de cada una queda la última escritura, salvo que pierda una etiqueta o una factura que otra sí tenía
+      const quedan = [], va = {};
+      rs.forEach(r => {
+        const g = lote(r), i = Math.min(va[g] = (va[g] || 0) + 1, n) - 1, prev = quedan[i];
+        if (!prev || !(prev.tag && !r.tag)) quedan[i] = Object.assign({}, r, prev && prev.factura && !r.factura && prev.tag === r.tag ? { factura: prev.factura } : {});
+        else if (!prev.factura && r.factura) prev.factura = r.factura;
+      });
+      if (dudosa) quedan[0].dudosa = dudosa;
+      return quedan;
+    }));
+  }
+  // las que esperan respuesta: [{ ym, accId, fila, veces }]
+  function dobles() { return [].concat(...listStatements().map(s => (s.rows || []).filter(r => r.dudosa).map(r => ({ ym: s.ym, accId: s.accId, fila: r, veces: r.dudosa })))); }
+  function responderDoble(d, son) {
+    const k = claveDoble(d.ym, d.accId, d.fila), s = leer(PREFIX + key(d.ym, d.accId));
+    anotarDobles([[k, son + "/" + d.veces]]);
+    if (!s || s.borrado) return Promise.resolve(true);
+    s.rows = [].concat(...s.rows.map(r => { if (!r.dudosa || claveDoble(d.ym, d.accId, r) !== k) return [r]; const u = Object.assign({}, r); delete u.dudosa; return Array.from({ length: son }, () => Object.assign({}, u)); }));
     return saveStatement(s, true);
   }
 
@@ -213,22 +255,13 @@
   function backendStatement(ym, accId) {
     const rs = backendRows().filter(r => r.ym === ym && r.account === accId);
     if (!rs.length) return null;
-    // DEDUPE: versiones viejas del Apps Script acumulaban filas en vez de
-    // reemplazarlas. Mismo movimiento (fecha|doc|desc|debe|haber|saldo) → se
-    // queda la ÚLTIMA escritura, salvo que pierda un tag que otra sí tenía.
-    // Si se repite dentro de la misma escritura (mismo savedAt), son dos.
-    const seen = {}, veces = {}; const uniq = [];
-    rs.forEach(r => {
-      let k = [r.date, r.doc, r.desc, r.debit, r.credit, r.saldo].join("|");
-      if (r.savedAt) { const v = k + "|" + r.savedAt; veces[v] = (veces[v] || 0) + 1; k += "#" + veces[v]; } else k += "#1";
-      if (seen[k] == null) { seen[k] = uniq.length; uniq.push(r); }
-      else { const prev = uniq[seen[k]]; if (!(prev.tag && !r.tag)) uniq[seen[k]] = r; else if (!prev.factura && r.factura) prev.factura = r.factura; }
-    });
+    // versiones viejas del Apps Script acumulaban filas en vez de reemplazarlas: contar() dice cuántas son de verdad
+    const uniq = contar(ym, accId, rs, r => String(r.savedAt || "").trim());
     const pdfUrl = (uniq.find(r => r.pdfUrl) || {}).pdfUrl || "";
     return {
       ym, accId, currency: uniq[0].currency || "", fromBackend: true,
       pdf: pdfUrl ? { url: pdfUrl, name: "" } : null,
-      rows: uniq.map(r => ({ date: r.date, doc: r.doc, desc: r.desc, debit: r.debit, credit: r.credit, saldo: r.saldo, tt: r.tt, tag: r.tag, category: r.category, factura: r.factura || "", source: r.tag ? "backend" : null, reviewed: !!r.tag })),
+      rows: uniq.map(r => ({ date: r.date, doc: r.doc, desc: r.desc, debit: r.debit, credit: r.credit, saldo: r.saldo, tt: r.tt, tag: r.tag, category: r.category, factura: r.factura || "", source: r.tag ? "backend" : null, reviewed: !!r.tag, ...(r.dudosa ? { dudosa: r.dudosa } : {}) })),
     };
   }
   function backendKeys() {
@@ -242,6 +275,7 @@
 
   function saveStatement(stmt, esperar) {
     // stmt: { ym, accId, currency, rows:[...], totals, pdf:{name,url}, savedAt }
+    stmt.rows = contar(stmt.ym, stmt.accId, stmt.rows);
     ponerLocal(stmt);
     // alimenta el diccionario de autoclasificación con lo confirmado
     if (window.SpacioConta) {
@@ -280,12 +314,13 @@
     const k = key(stmt.ym, stmt.accId);
     turnos[k] = (turnos[k] || Promise.resolve()).then(async () => {
       const s = leer(PREFIX + k); if (!s) return false; if (s.pend === false) return true;   // sin copia: ya se apartó, no se manda
-      let r = null;
+      let r = null; const filas = [].concat(...(s.rows || []).map(x => Array(x.dudosa || 1).fill(x)));
+      anotarDobles((s.rows || []).filter(x => x.dudosa).map(x => [claveDoble(s.ym, s.accId, x), "?/" + x.dudosa]));
       try {
         if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) r = await window.SpacioWrite.post("writeConta", {
           ym: s.ym, account: s.accId, currency: s.currency, base: s.base || "0",
           totals: s.totals || null, pdf: s.pdf || null,
-          rows: (s.rows || []).map(r => ({
+          rows: filas.map(r => ({
             date: r.date, doc: r.doc, desc: r.desc, debit: r.debit, credit: r.credit,
             saldo: r.saldo, tt: r.tt, tag: r.tag || "", categoria: r.category || "", factura: r.factura || "",
           })),
@@ -334,6 +369,6 @@
 
   window.SpacioContaStore = {
     getStatement, saveStatement, rowsForMonth, listStatements, listMonths, statementsForMonth, deleteStatement, reintentar,
-    difiere, viejas, usarVieja, descartarVieja, fallidos, soloAqui, huella, bancoDistinto, bancoDistintos, dejarGuardado, usarBanco,
+    difiere, viejas, usarVieja, descartarVieja, fallidos, soloAqui, huella, bancoDistinto, bancoDistintos, dejarGuardado, usarBanco, dobles, responderDoble,
   };
 })();

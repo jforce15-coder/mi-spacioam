@@ -88,6 +88,7 @@ function doPostReal_(e) {
     /* Lo que Contabilidad y Pedidos Ya leen de otras hojas (otrashojas.js): solo quien ve esas pantallas. */
     if (body.action === "otraHoja") return sa_json(otraHojaOp_(body, __ses));
     if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
+    if (body.action === "verArchivoGasto") return sa_json(sa_verGastoOp_(body, __ses));   // el archivo de un gasto (archivosocio.js)
     if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
     var llaveRobot = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");
@@ -819,7 +820,7 @@ function sa_uploadFile(ss, body) {
   if (!body.dataBase64) return { ok: false, error: "no file data" };
   if (kind === "opex") {   // de un gasto operativo u otro ingreso de Contabilidad: es de la empresa, solo lleva mes
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return { ok: false, error: "el mes va como 2026-05" };
-    scope = "property"; owner = prop = "";
+    scope = "property"; owner = prop = ""; body.multiple = true;
   } else if (kind !== "estado-cuenta") {
     if (scope === "owner" && !owner) return { ok: false, error: "owner requerido" };
     if (scope === "property" && !prop) return { ok: false, error: "property requerida" };
@@ -838,7 +839,16 @@ function sa_uploadFile(ss, body) {
   var fileName = sa_safeName(baseLabel + " - " + mes) + "." + ext;
   var bytes = Utilities.base64Decode(body.dataBase64);
 
-  if (body.multiple) {
+  if (kind === "opex" && body.fid) {
+    // un reintento trae la misma seña: si la primera vez sí se guardó, es ese y no una copia
+    fileName = sa_safeName(baseLabel + " - " + mes + " - " + body.fid) + "." + ext;
+    for (var ya = sub.getFilesByName(fileName); ya.hasNext();) {
+      var previo = ya.next(); if (previo.isTrashed()) continue;
+      if (!sa_soloNuestro_(previo)) return { ok: false, error: "el archivo no quedó privado" };
+      if (!sa_gastoEnRegistro_(ss, previo.getUrl()).length) sa_registerFile(ss, { tipo: kind, scope: scope, owner: "", property_name: "", mes: mes, archivo: fileName, url: previo.getUrl(), orderId: "", account: "" }, true);
+      return { ok: true, url: previo.getUrl(), fileName: fileName, folder: sub.getName() };
+    }
+  } else if (body.multiple) {
     // varios archivos por propiedad/mes: NO reemplazar; busca un nombre libre
     // agregando " (2)", " (3)"... para no sobreescribir comprobantes anteriores.
     var stem = sa_safeName(baseLabel + " - " + mes), n = 2;
@@ -850,12 +860,20 @@ function sa_uploadFile(ss, body) {
   }
   var blob = Utilities.newBlob(bytes, body.mimeType || "application/octet-stream", fileName);
   var file = sub.createFile(blob);
-  try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  if (kind === "opex") {   // el de un gasto es privado (verArchivoGasto en archivosocio.js)
+    if (!sa_soloNuestro_(file)) { file.setTrashed(true); return { ok: false, error: "el archivo no quedó privado" }; }
+  } else try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   var url = file.getUrl();
 
   // registro: si multiple, APPEND (varias filas); si no, upsert (una fila)
   sa_registerFile(ss, { tipo: kind, scope: scope, owner: owner, property_name: scope === "owner" ? "" : prop, mes: mes, archivo: fileName, url: url, orderId: String(body.orderId || ""), account: account }, body.multiple);
   return { ok: true, url: url, fileName: fileName, folder: sub.getName() };
+}
+
+/* Lo deja sin enlace para nadie. Responde si de verdad quedó así. */
+function sa_soloNuestro_(file) {
+  try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+  return String(file.getSharingAccess()) === String(DriveApp.Access.PRIVATE);
 }
 
 // Borrar un archivo (factura/deposito) de Drive y de la hoja de registro.
@@ -1373,9 +1391,13 @@ function sa_deleteRows(ss, body) {
 
 function sa_deleteContaOpex(ss, body) {
   var id = String(body.id || "").trim();
+  if (!id) return { ok: false, error: "id requerido" };
   var sh = ss.getSheetByName(SA_OPEX_TAB);
-  if (!sh) return { ok: true, deleted: 0 };
+  if (!sh) { sa_gastoArchivoFuera_(ss, body.url, id); return { ok: true, deleted: 0 }; }
   var map = sa_headerMap(sh); var data = sh.getDataRange().getValues(); var del = 0;
+  // primero su archivo a la papelera: el de su fila o, si la fila no llegó a guardarse, el que dice la página
+  var suya = data.slice(1).filter(function (f) { return String(f[map["id"]]) === id; })[0];
+  sa_gastoArchivoFuera_(ss, suya ? suya[map["url"]] : body.url, id);
   for (var r = data.length - 1; r >= 1; r--) { if (String(data[r][map["id"]]) === id) { sh.deleteRow(r + 1); del++; } }
   return { ok: true, deleted: del };
 }
