@@ -808,7 +808,7 @@ function ContaFacturasSection({ lang }) {
   };
 
   const view = (x) => {
-    if (x.inv._arch) { if (x.inv.url) window.open(x.inv.url, "_blank", "noopener"); return; }
+    if (x.inv._arch) { if (x.inv.url) window.SpacioFiles.abrirPrivado(x.inv.url).then(si => { if (!si) setMsg(tr("No pudimos abrir el archivo. Intenta otra vez.", "We couldn't open the file. Try again.")); }); return; }
     const full = (kind === "recibidas" && window.pyaSatInvoiceByAuth && window.pyaSatInvoiceByAuth(x.inv.auth)) || (x.inv._exp ? null : x.inv);
     if (!full && x.inv._exp && window.InvoiceViewBox) {
       const c = x.inv._combo || [x.inv.auth];

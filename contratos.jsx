@@ -32,7 +32,8 @@ const CT_CSS = `
 .ct-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ct-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .ct-msg { font-family: var(--sans); font-size: 11.5px; line-height: 1.5; letter-spacing: 0.03em; color: var(--ink); }
-.ct-doc { display: flex; align-items: center; gap: 13px; padding: 13px 0; border-bottom: 1px solid var(--ink-08); text-decoration: none; }
+.ct-doc { display: flex; align-items: center; gap: 13px; padding: 13px 0; border: 0; border-bottom: 1px solid var(--ink-08); background: none; width: 100%; text-align: left; }
+.ct-doc[aria-busy="true"] { opacity: .5; }
 .ct-doc:last-child { border-bottom: none; }
 .ct-doc:hover .ct-doc-t { opacity: .6; }
 .ct-doc-t { font-family: var(--serif); font-size: 16px; line-height: 1.15; color: var(--ink); transition: opacity .18s var(--ease); }
@@ -253,7 +254,7 @@ function ContratosSetupCard({ lang }) {
                 <CtRow key={r.id} icon={r.origen === "docs" ? "check" : "file"} title={r.nombre || r.archivo}
                   meta={[r.origen === "docs" ? tr("Sistema de contratos", "Contracts system") : "PDF", r.folio, ctDay(r.fecha)].filter(Boolean).join(" · ")}
                   actions={<React.Fragment>
-                    {r.url && <a className="cf-eye" href={r.url} target="_blank" rel="noreferrer" title={tr("Ver", "View")}><Icon name="eye" size={15} stroke="currentColor" /></a>}
+                    {r.url && <AbrirArchivo className="cf-eye" url={r.url} lang={lang} chico title={tr("Ver", "View")}><Icon name="eye" size={15} stroke="currentColor" /></AbrirArchivo>}
                     <button className="cf-eye" title={tr("Dejar de compartir", "Unshare")} onClick={() => unlink(r)}><Icon name="trash" size={14} stroke="currentColor" /></button>
                   </React.Fragment>}>
                   <SaCombo size="sm" value={r.property_name} onChange={v => reassign(r, v)} options={propOptions} recentKey="sa-combo-props" />
@@ -282,7 +283,7 @@ function ContratosAccountCard({ lang, props }) {
       <div style={{ fontFamily: "var(--sans)", fontSize: 11, fontWeight: 500, letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--fg-muted)", marginBottom: 6 }}>{tr("Documentos compartidos", "Shared documents")}</div>
       <p style={{ fontFamily: "var(--sans)", fontSize: 12, lineHeight: 1.6, letterSpacing: "0.03em", color: "var(--fg-muted)", margin: "0 0 8px" }}>{tr("Los documentos que compartimos contigo, empezando por tu contrato.", "Documents we've shared with you, starting with your contract.")}</p>
       {docs.length ? docs.map(d => (
-        <a key={d.id} className="ct-doc" href={d.url} target="_blank" rel="noreferrer">
+        <AbrirArchivo key={d.id} className="ct-doc" url={d.url} lang={lang} fila>
           <span className="ct-ic"><Icon name="file" size={16} stroke="var(--ink)" /></span>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span className="ct-doc-t" style={{ display: "block" }}>{d.nombre || tr("Contrato", "Contract")}</span>
@@ -290,7 +291,7 @@ function ContratosAccountCard({ lang, props }) {
           </span>
           {d.estado === "firmado" && <span className="ct-badge ok"><Icon name="check" size={10} stroke="currentColor" />{tr("Firmado", "Signed")}</span>}
           <Icon name="arrowUpRight" size={16} stroke="var(--fg-muted)" />
-        </a>
+        </AbrirArchivo>
       )) : (
         <p style={{ fontFamily: "var(--sans)", fontSize: 12, letterSpacing: "0.03em", color: "var(--fg-muted)", margin: "12px 0 0" }}>{tr("Aún no hay documentos compartidos. Te avisamos cuando subamos tu contrato.", "No shared documents yet.")}</p>
       )}

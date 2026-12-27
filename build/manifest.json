@@ -3,7 +3,7 @@
   {
    "src": "ui.jsx",
    "out": "ui.js",
-   "h": "2ab2581d9d"
+   "h": "2d2d89e575"
   },
   {
    "src": "sa-combo.jsx",
@@ -53,7 +53,7 @@
   {
    "src": "sections.jsx",
    "out": "sections.js",
-   "h": "93c00fa4c3"
+   "h": "4192b68f23"
   },
   {
    "src": "retencion-batch.jsx",
@@ -63,17 +63,17 @@
   {
    "src": "conta.jsx",
    "out": "conta.js",
-   "h": "7342ba028f"
+   "h": "4cd7032eb4"
   },
   {
    "src": "conta-facturas.jsx",
    "out": "conta-facturas.js",
-   "h": "52abb9244b"
+   "h": "49f6e42e9e"
   },
   {
    "src": "contratos.jsx",
    "out": "contratos.js",
-   "h": "0fae61d3bd"
+   "h": "f197032f3d"
   },
   {
    "src": "avanzado.jsx",

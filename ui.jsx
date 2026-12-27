@@ -326,4 +326,21 @@ const KpiCard = ({ label, value, help, trend, accent = false, big = false, spark
   </Card>
 );
 
-Object.assign(window, { Sparkle, Wordmark, Icon, Eyebrow, SectionHead, Trend, usePildora, PILDORA_BASE, Segmented, Select, Card, KpiCard, FitText });
+/* El botón que abre un archivo de Mi con la sesión (SpacioFiles.abrirPrivado). Mientras llega lo dice, y si no se pudo, sale al lado.
+   chico: solo cabe un ícono · fila: el botón es la fila entera. */
+const AbrirArchivo = ({ url, lang, chico, fila, children, style, ...p }) => {
+  const tr = (es, en) => (lang === "en" ? en : es);
+  const [st, setSt] = React.useState("");
+  const gira = <span className="sa-spin" style={{ width: 12, height: 12, border: "2px solid var(--warm-grey)", borderTopColor: "var(--peach)", borderRadius: "50%", display: "inline-block" }} />;
+  return (
+    <React.Fragment>
+      <button type="button" {...p} style={{ cursor: "pointer", ...style }} disabled={st === "va"} aria-busy={st === "va"}
+        onClick={async () => { setSt("va"); setSt((await window.SpacioFiles.abrirPrivado(url)) ? "" : "no"); }}>
+        {st !== "va" || fila ? children : chico ? gira : <React.Fragment>{gira}{tr("Abriendo…", "Opening…")}</React.Fragment>}
+      </button>
+      {st === "no" && <span role="alert" style={{ fontFamily: "var(--sans)", fontSize: 11.5, lineHeight: 1.4, color: "var(--attention-text)" }}>{tr("No pudimos abrirlo. Intenta otra vez.", "We couldn't open it. Try again.")}</span>}
+    </React.Fragment>
+  );
+};
+
+Object.assign(window, { AbrirArchivo, Sparkle, Wordmark, Icon, Eyebrow, SectionHead, Trend, usePildora, PILDORA_BASE, Segmented, Select, Card, KpiCard, FitText });
