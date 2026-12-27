@@ -8,12 +8,14 @@
 //
 // El nombre del PDF incluye el número de cuenta, así que cada
 // archivo queda mapeado automáticamente a su cuenta:
-//   0160186466 → op-gtq   0160186508 → op-usd
-//   0160186474 → pr-gtq   0160186482 → pr-usd
+//   …6466 → op-gtq   …6508 → op-usd
+//   …6474 → pr-gtq   …6482 → pr-usd
 //
 // Para agregar un mes nuevo a mano: copia el ID del archivo de
 // Drive (la parte entre /d/ y /view de su enlace) en el mes y
 // cuenta que corresponda.
+// Las carpetas son privadas: cada enlace abre solo a quien tenga
+// permiso en Drive (la pantalla lo explica junto a los enlaces).
 // ============================================================
 (function () {
   "use strict";

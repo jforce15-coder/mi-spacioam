@@ -226,9 +226,21 @@
     },
 
     // sube un archivo; resuelve con el registro creado
+    /* Un archivo privado de Contabilidad: se pide con la sesión (acción verArchivoConta) y se abre en otra pestaña. Responde si se pudo.
+       El que no pasó por el registro de Mi (enlaces puestos a mano) se abre en Drive, como siempre. */
+    abrirPrivado: async function (url) {
+      var w = window.open("", "_blank"), va = function (href) { if (w && !w.closed) w.location.href = href; else window.open(href, "_blank"); return true; };
+      try {
+        var x = await window.SpacioWrite.post("verArchivoConta", { url: url });
+        if (x && x.code === "sin-registro" && /^https:\/\/(drive|docs)\.google\.com\//.test(String(url))) return va(url);
+        if (!x || !x.ok || !x.b64) throw new Error("sin archivo");
+        return va(URL.createObjectURL(new Blob([Uint8Array.from(atob(x.b64), function (c) { return c.charCodeAt(0); })], { type: x.mime })));
+      } catch (e) { if (w) w.close(); return false; }
+    },
+
     upload: async function (params) {
       // params: { kind, scope, owner, property_name, ym, file, multiple, monto, cuenta, fecha }
-      var fid = "f" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+      var fid = params.fid || "f" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       var multiple = params.multiple != null ? params.multiple : (params.kind === "deposito");
       var rec = {
         fid: fid,

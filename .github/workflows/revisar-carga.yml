@@ -27,3 +27,6 @@ jobs:
 
       - name: La copia de la última vez del socio no guarda nada sensible
         run: node .github/copia-socio.js .
+
+      - name: Mi cuenta dice «guardado» solo cuando el servidor guardó
+        run: node .github/mi-cuenta.js .

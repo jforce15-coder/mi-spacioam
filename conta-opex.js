@@ -47,7 +47,7 @@
     const r = Object.assign({
       id: "ox" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
       kind: "opex", ym: "", concepto: "", categoria: "", monto: 0, currency: "GTQ",
-      fileUrl: "", fileName: "", ts: Date.now(),
+      fileUrl: "", fileName: "", ts: Date.now(), pend: true,   // hasta que la hoja lo confirme
     }, rec);
     const arr = readLocal(); arr.push(r); writeLocal(arr);
     backendSave(r);
@@ -55,27 +55,44 @@
   }
 
   function remove(id) {
-    const arr = readLocal().filter(r => r.id !== id);
-    // tombstone si el registro vive en el backend
-    if (backendRows().some(r => r.id === id)) arr.push({ id, deleted: true, ts: Date.now() });
+    const era = records().find(r => r.id === id) || {}, arr = readLocal().filter(r => r.id !== id);
+    // queda la marca hasta que la hoja confirme que lo quitó: la fila, y su archivo a la papelera
+    arr.push({ id, deleted: true, fileUrl: era.fileUrl || "", ts: Date.now(), pend: true });
     writeLocal(arr);
+    return Promise.resolve(backendRemove(id, era.fileUrl));
+  }
+  // gastos quitados cuyo archivo Drive no dejó mover a la papelera: cuántos esperan otro intento
+  function sinPapelera() { return readLocal().filter(r => r && r.deleted && r.pend && r.papelera).length; }
+  // el archivo de un gasto es privado: se abre con la sesión (files.js)
+  function abrir(r) { return window.SpacioFiles.abrirPrivado(r.fileUrl); }
+  // llegó a la hoja: deja de estar pendiente. quitado: si lo que llegó fue quitarlo (la respuesta de agregarlo puede llegar después)
+  function guardado(id, quitado) { writeLocal(readLocal().map(l => { if (l.id === id && !!l.deleted === !!quitado) l.pend = false; return l; })); }
+  function backendRemove(id, url) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        window.SpacioWrite.post("deleteContaOpex", { id }).catch(() => {});
+        return window.SpacioWrite.post("deleteContaOpex", { id, url: url || "" }).then(x => {
+          if (x && x.ok) guardado(id, true);
+          else if (x && x.code === "papelera") writeLocal(readLocal().map(l => { if (l.id === id) l.papelera = true; return l; }));
+        }).catch(() => {});
       }
     } catch (e) {}
+  }
+  // vuelve a mandar lo que no llegó a la hoja
+  function reintentar() {
+    const ya = {}; backendRows().forEach(r => { ya[r.id] = 1; });
+    return Promise.all(readLocal().filter(r => r && r.id && (r.pend != null ? r.pend : !r.deleted && !ya[r.id])).map(r => (r.deleted ? backendRemove(r.id, r.fileUrl) : backendSave(r))));
   }
 
   function backendSave(r) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        window.SpacioWrite.post("writeContaOpex", {
+        return window.SpacioWrite.post("writeContaOpex", {
           id: r.id, kind: r.kind, ym: r.ym, concepto: r.concepto, categoria: r.categoria || "",
           monto: r.monto, moneda: r.currency, url: r.fileUrl || "", archivo: r.fileName || "",
-        }).catch(() => {});
+        }).then(x => { if (x && x.ok) guardado(r.id); }).catch(() => {});
       }
     } catch (e) {}
   }
 
-  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, RATE };
+  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, abrir, sinPapelera, reintentar, RATE };
 })();

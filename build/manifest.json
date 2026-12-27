@@ -43,7 +43,7 @@
   {
    "src": "pedidosya.jsx",
    "out": "pedidosya.js",
-   "h": "8a76078981"
+   "h": "e8bc5bc96a"
   },
   {
    "src": "dashboard.jsx",
@@ -53,7 +53,7 @@
   {
    "src": "sections.jsx",
    "out": "sections.js",
-   "h": "ee67706780"
+   "h": "93c00fa4c3"
   },
   {
    "src": "retencion-batch.jsx",
@@ -63,12 +63,12 @@
   {
    "src": "conta.jsx",
    "out": "conta.js",
-   "h": "e06e6d9605"
+   "h": "7342ba028f"
   },
   {
    "src": "conta-facturas.jsx",
    "out": "conta-facturas.js",
-   "h": "d3a8beb028"
+   "h": "52abb9244b"
   },
   {
    "src": "contratos.jsx",
@@ -83,7 +83,7 @@
   {
    "src": "conta-pl.jsx",
    "out": "conta-pl.js",
-   "h": "b20a83d194"
+   "h": "8cde35bc04"
   },
   {
    "src": "fichasocio.jsx",
@@ -93,7 +93,7 @@
   {
    "src": "main.jsx",
    "out": "main.js",
-   "h": "1b8d291e3c"
+   "h": "3edc897375"
   }
  ]
 }

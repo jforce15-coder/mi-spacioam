@@ -9,14 +9,14 @@
 (function () {
   "use strict";
 
-  // ---- Las 4 cuentas de Banco Industrial ----
+  // ---- Las 4 cuentas de Banco Industrial (aquí solo los cuatro últimos dígitos) ----
   const ACCOUNTS = [
-    { id: "op-gtq", number: "0160186466", name: "Operativa GTQ", group: "Operativas", currency: "GTQ" },
-    { id: "op-usd", number: "0160186508", name: "Operativa USD", group: "Operativas", currency: "USD" },
-    { id: "pr-gtq", number: "0160186474", name: "Proyectos GTQ", group: "Proyectos", currency: "GTQ" },
-    { id: "pr-usd", number: "0160186482", name: "Proyectos USD", group: "Proyectos", currency: "USD" },
+    { id: "op-gtq", fin: "6466", number: "…6466", name: "Operativa GTQ", group: "Operativas", currency: "GTQ" },
+    { id: "op-usd", fin: "6508", number: "…6508", name: "Operativa USD", group: "Operativas", currency: "USD" },
+    { id: "pr-gtq", fin: "6474", number: "…6474", name: "Proyectos GTQ", group: "Proyectos", currency: "GTQ" },
+    { id: "pr-usd", fin: "6482", number: "…6482", name: "Proyectos USD", group: "Proyectos", currency: "USD" },
   ];
-  const accByNumber = {}; ACCOUNTS.forEach(a => { accByNumber[a.number] = a; });
+  const accByFin = {}; ACCOUNTS.forEach(a => { accByFin[a.fin] = a; });
 
   // ---- Lista de referencia canónica: Tag ("Descripción") -> Categoría ("Descripción 2")
   //      Tomada de las listas de validación de las hojas mensuales.
@@ -44,10 +44,10 @@
     // Impuestos
     ["IMPUESTOS", "Impuestos"],
     // Transferencias internas
-    ["Transferencia a Quetzales a cuenta 0160186466 de Spacio AM", "Transferencias entre cuentas"],
-    ["Transferencia a Quetzales a cuenta 0160186474 de Spacio AM", "Transferencias entre cuentas"],
-    ["Transferencia a Dolares a cuenta 0160186508 de Spacio AM", "Transferencias entre cuentas"],
-    ["Transferencia a Dolares a cuenta 0160186482 de Spacio AM", "Transferencias entre cuentas"],
+    ["Transferencia a Quetzales a cuenta …6466 de Spacio AM", "Transferencias entre cuentas"],
+    ["Transferencia a Quetzales a cuenta …6474 de Spacio AM", "Transferencias entre cuentas"],
+    ["Transferencia a Dolares a cuenta …6508 de Spacio AM", "Transferencias entre cuentas"],
+    ["Transferencia a Dolares a cuenta …6482 de Spacio AM", "Transferencias entre cuentas"],
     ["Transferencia a GT", "Transferencias entre cuentas"],
     ["Transferencias entre cuentas", "Transferencias entre cuentas"],
     // Cobros a socios (la X se sustituye por la propiedad)
@@ -130,11 +130,15 @@
     if (!memo || !tag) return;
     const k = memoKey(memo); if (!k) return;
     LEARNED[k] = tag;
+    guardarAprendido();
+  }
+  function guardarAprendido() {
     try { localStorage.setItem(LEARN_KEY, JSON.stringify(LEARNED)); } catch (e) {}
+    if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio();   // y a la hoja de Mi
   }
   function learnBulk(pairs) { // [{memo, tag}]
     (pairs || []).forEach(p => { const k = memoKey(p.memo); if (k && p.tag) LEARNED[k] = p.tag; });
-    try { localStorage.setItem(LEARN_KEY, JSON.stringify(LEARNED)); } catch (e) {}
+    guardarAprendido();
   }
 
   // Construye el tag "Transferencia Socio - <propiedad>" a partir del memo,
@@ -171,7 +175,7 @@
     // 1) transferencias internas
     if (inc("banca movil", "bbweb", "entre cuentas", "entre cuantas")) {
       // dirección/cuenta destino — usamos la cuenta operativa GTQ por defecto
-      return mk("Transferencia a Quetzales a cuenta 0160186466 de Spacio AM", "rule", 0.9);
+      return mk("Transferencia a Quetzales a cuenta …6466 de Spacio AM", "rule", 0.9);
     }
     if (inc("internacional") || (inc("transferencia a gt"))) return mk("Transferencia a GT", "rule", 0.85);
 
@@ -268,8 +272,9 @@
   }
 
   window.SpacioConta = {
-    ACCOUNTS, accByNumber, REFERENCE, CATEGORIES, TAGS_BY_CATEGORY, PROPERTY_TOKENS,
+    ACCOUNTS, accByFin, REFERENCE, CATEGORIES, TAGS_BY_CATEGORY, PROPERTY_TOKENS,
     classify, categoryForTag, learn, learnBulk, allTags,
+    recargar: () => { LEARNED = loadLearned(); },   // llegó lo que ya estaba en la hoja
     norm, memoKey,
     accountById: (id) => ACCOUNTS.find(a => a.id === id) || null,
   };

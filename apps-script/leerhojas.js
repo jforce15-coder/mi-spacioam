@@ -76,6 +76,9 @@ function lhLeer_(ss, tabs, fresco) {
     var sh = hojas[t.toLowerCase()];
     if (!sh) out[t] = [];                                  // la pestaña no existe: vacía (gviz devolvía la primera)
     else if (t === SA_TAB_SETUP) out[t] = lhSinClaves_(sh.getDataRange().getDisplayValues());
+    /* Contabilidad mezcla filas viejas (la hoja volvió fecha o número el texto) y nuevas (texto): gviz le pone un solo tipo a
+       cada columna y dejaría vacías las del otro. */
+    else if (t === SA_CONTA_TAB) out[t] = sh.getDataRange().getDisplayValues();
     else porGviz.push({ t: t, sh: sh });
   });
   if (porGviz.length) {
@@ -93,9 +96,12 @@ function lhLeer_(ss, tabs, fresco) {
       out[g.t] = filas || g.sh.getDataRange().getDisplayValues();
     });
   }
+  ["Contabilidad", "Facturas"].forEach(function (t) { if (faltan.indexOf(t) >= 0) out[t] = out[t].map(function (f) { return f.map(lhCuentaCorta_); }); });
   faltan.forEach(function (t) { lhCachePut_(lhClave_(stamp, t), out[t]); });
   return out;
 }
+/* «Transferencia a … a cuenta <número> de Spacio AM»: a la app le llega con los cuatro últimos dígitos. */
+function lhCuentaCorta_(v) { return typeof v === "string" ? v.replace(/(cuenta )\d{6}(\d{4} de Spacio AM)/g, "$1…$2") : v; }
 function lhSinClaves_(v) {
   if (!v || !v.length) return [];
   var quitar = v[0].map(function (h) { return sa_esColClave_(h); });
@@ -122,7 +128,7 @@ function lhCab_(filas) { return ((filas && filas[0]) || []).map(function (h) { r
 function lhSuyo_(setup, ses) {
   var head = lhCab_(setup), cPid = head.indexOf("property_id"), cNom = head.indexOf("property_name"), cCod = head.indexOf("Usuario ID"),
       cMail = head.indexOf("User email"), cSec = head.indexOf("secondary user email");
-  var s = { nms: {}, pids: {}, codigos: {}, duenos: {}, primero: {}, porNombre: {}, porSuelto: {}, cSetup: { pid: cPid, nom: cNom, cod: cCod, mail: cMail, sec: cSec } };
+  var s = { nms: {}, pids: {}, codigos: {}, duenos: {}, cuentas: [], primero: {}, porNombre: {}, porSuelto: {}, cSetup: { pid: cPid, nom: cNom, cod: cCod, mail: cMail, sec: cSec } };
   if (cPid < 0 || cNom < 0 || cCod < 0) return s;
   var info = {}, nombresDe = {};
   for (var i = 1; i < setup.length; i++) {
@@ -151,6 +157,7 @@ function lhSuyo_(setup, ses) {
     var es = (a.email && mios.indexOf(a.email) >= 0) || a.sec.some(function (e) { return mios.indexOf(e) >= 0; })
       || (uid && a.codes.some(function (c) { return c.toLowerCase() === uid; }));
     if (!es) return;
+    s.cuentas.push(a);
     a.codes.forEach(function (c) {
       s.codigos[c] = 1; s.duenos[lhNorm_(c)] = 1;
       (nombresDe[c] || []).forEach(function (nm) { s.nms[nm] = 1; });
