@@ -13,10 +13,11 @@ function miLibro_() { return SpreadsheetApp.getActiveSpreadsheet() || Spreadshee
 
 // 2) AUTORIZACIÓN (fase 3, oct 2026): ya no hay llaves ni contraseñas en el código.
 //    · Administrador = sesión firmada del login unificado con rol admin_principal en Mi.
-//    · Subir archivos / facturas / contabilidad = sesión firmada de cualquier usuario con acceso a Mi.
+//    · Escribir en Contabilidad (writeConta) = solo el administrador, como en la pantalla (el contador la ve, no la edita).
+//    · Subir archivos / facturas = sesión firmada de cualquier usuario con acceso a Mi.
 //    · Robots o integraciones: llave opcional en la propiedad del script MI_ADMIN_TOKEN (no en el código).
 //    Las llaves antiguas (SpacioAM2026!, token de subida y la contraseña de meses cerrados) dejan de valer.
-var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true, linkFacturas: true, writeConta: true };
+var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true, linkFacturas: true };
 // Lecturas que puede pedir cualquier usuario con acceso a Mi (socio, contador o administrador).
 var SA_USER_READ = { leerSetup: true };
 
@@ -83,6 +84,7 @@ function doPostReal_(e) {
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));
     /* Contabilidad (contabanco.js): los meses del banco, solo para el administrador principal y el contador. */
     if (body.action === "contaMeses") return sa_json(contaMesesOp_(body, __ses));
+    if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
     if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
     var llaveRobot = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");

@@ -76,14 +76,14 @@
   }
   // vuelve a mandar lo que no llegó a la hoja
   function reintentar() {
-    readIndex().forEach(k => { const [ym, accId] = k.split("|"); if (window.SpacioContaPrivado.esPendiente(PREFIX + k)) backendSave(getStatement(ym, accId)); });
+    return Promise.all(readIndex().map(k => { const [ym, accId] = k.split("|"); return window.SpacioContaPrivado.esPendiente(PREFIX + k) ? backendSave(getStatement(ym, accId)) : null; }));
   }
 
   function backendSave(stmt) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
         const savedAt = stmt.savedAt;
-        window.SpacioWrite.post("writeConta", {
+        return window.SpacioWrite.post("writeConta", {
           ym: stmt.ym, account: stmt.accId, currency: stmt.currency,
           totals: stmt.totals || null, pdf: stmt.pdf || null,
           rows: (stmt.rows || []).map(r => ({

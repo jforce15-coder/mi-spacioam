@@ -312,7 +312,10 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
     setLiveBusy(true);
     window.SpacioContaLive.load(() => { setTick(x => x + 1); }).then(() => setLiveBusy(false)).catch(() => setLiveBusy(false));
   };
-  useEffect(() => { if (isAdmin) window.SpacioContaStore.reintentar(); cargarMeses(); }, []);
+  useEffect(() => {
+    cargarMeses();
+    if (isAdmin) { window.SpacioContaStore.reintentar(); window.SpacioContaOpex.reintentar(); }   // lo que no llegó a la hoja
+  }, []);
   const avisoMeses = !liveBusy && window.SpacioContaLive ? window.SpacioContaLive.aviso() : null;
   const months = useMemo(() => {
     const set = {};

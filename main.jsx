@@ -406,6 +406,7 @@
          Editado en GitHub, no en Claude Design. */
       const cargado = React.useRef(false);
       const [copia, setCopia] = useState(null);
+      const [saliendo, setSaliendo] = useState(false);
       const conCopia = React.useRef(false); conCopia.current = !!copia;
       const loadData = React.useCallback(() => {
         try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
@@ -450,18 +451,28 @@
       );
       if (state !== "ready") return <Splash state={state} onRetry={loadData} lang={lang} />;
       if (!owner) return <Login lang={lang} setLang={setLang} onLogin={entrar} />;
-      /* Lo que Contabilidad guardó en este navegador se va con la sesión (conta-privado.js). */
+      /* Contabilidad (conta-privado.js): lo que falte se manda a la hoja antes de salir; lo que no llegue se avisa y queda apartado. */
       const salir = async () => {
+        if (saliendo) return;
         const CP = window.SpacioContaPrivado;
-        if (CP && CP.sinGuardar() && !(await window.saConfirm(lang === "en"
-          ? { title: "Sign out and lose unsaved Accounting changes?", body: "Some changes or drafts haven't reached the sheet yet.", label: "Hold to sign out", icon: "logout", danger: true, es: false }
-          : { title: "¿Salir y perder cambios de Contabilidad?", body: "Hay cambios o borradores que todavía no se guardaron en la hoja.", label: "Mantén para salir", icon: "logout", danger: true, es: true }))) return;
+        if (CP && CP.sinGuardar()) {
+          setSaliendo(true);
+          try { await CP.guardarTodo(); } finally { setSaliendo(false); }
+          if (CP.sinGuardar() && !(await window.saConfirm(lang === "en"
+            ? { title: "Some Accounting changes aren't saved", body: "They didn't reach the sheet. If you sign out, they stay set aside in this browser and come back when you sign in again.", label: "Hold to sign out", icon: "logout", danger: false, es: false }
+            : { title: "Hay cambios de Contabilidad sin guardar", body: "No llegaron a la hoja. Si sales, quedan apartados en este navegador y vuelven cuando entres con tu usuario.", label: "Mantén para salir", icon: "logout", danger: false, es: true }))) return;
+        }
+        try { CP && CP.apartar(); } catch (e) {}
         try { window.SASesion && window.SASesion.borrar(); } catch (e) {}
-        try { CP && CP.limpiar(); } catch (e) {}
         setOwner(null); location.reload();
       };
       const tablero = <Dashboard key={owner.code} owner={owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={salir} onUpdateOwner={setOwnerState} />;
-      return copia ? <div className="sa-sin-entrada">{tablero}</div> : tablero;   // venía de la copia: no se repite la entrada
+      return (
+        <React.Fragment>
+          {copia ? <div className="sa-sin-entrada">{tablero}</div> : tablero /* venía de la copia: no se repite la entrada */}
+          {saliendo && <div className="sa-copia-aviso" role="status"><i />{lang === "en" ? "Saving Accounting before signing out…" : "Guardando Contabilidad antes de salir…"}</div>}
+        </React.Fragment>
+      );
     }
 
     // Si algo rompe la página en silencio (iPad), lo mostramos abajo en vez de dejarla en blanco.

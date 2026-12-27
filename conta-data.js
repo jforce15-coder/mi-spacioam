@@ -130,11 +130,15 @@
     if (!memo || !tag) return;
     const k = memoKey(memo); if (!k) return;
     LEARNED[k] = tag;
+    guardarAprendido();
+  }
+  function guardarAprendido() {
     try { localStorage.setItem(LEARN_KEY, JSON.stringify(LEARNED)); } catch (e) {}
+    if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio();   // y a la hoja de Mi
   }
   function learnBulk(pairs) { // [{memo, tag}]
     (pairs || []).forEach(p => { const k = memoKey(p.memo); if (k && p.tag) LEARNED[k] = p.tag; });
-    try { localStorage.setItem(LEARN_KEY, JSON.stringify(LEARNED)); } catch (e) {}
+    guardarAprendido();
   }
 
   // Construye el tag "Transferencia Socio - <propiedad>" a partir del memo,
@@ -270,6 +274,7 @@
   window.SpacioConta = {
     ACCOUNTS, accByFin, REFERENCE, CATEGORIES, TAGS_BY_CATEGORY, PROPERTY_TOKENS,
     classify, categoryForTag, learn, learnBulk, allTags,
+    recargar: () => { LEARNED = loadLearned(); },   // llegó lo que ya estaba en la hoja
     norm, memoKey,
     accountById: (id) => ACCOUNTS.find(a => a.id === id) || null,
   };

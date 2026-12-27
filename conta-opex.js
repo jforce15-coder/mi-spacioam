@@ -57,25 +57,35 @@
   function remove(id) {
     const arr = readLocal().filter(r => r.id !== id);
     // tombstone si el registro vive en el backend
-    if (backendRows().some(r => r.id === id)) arr.push({ id, deleted: true, ts: Date.now() });
+    if (backendRows().some(r => r.id === id)) arr.push({ id, deleted: true, ts: Date.now(), pend: true });
     writeLocal(arr);
+    backendRemove(id);
+  }
+  // llegó a la hoja: deja de estar pendiente
+  function guardado(id) { writeLocal(readLocal().map(l => { if (l.id === id) l.pend = false; return l; })); }
+  function backendRemove(id) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        window.SpacioWrite.post("deleteContaOpex", { id }).catch(() => {});
+        return window.SpacioWrite.post("deleteContaOpex", { id }).then(x => { if (x && x.ok) guardado(id); }).catch(() => {});
       }
     } catch (e) {}
+  }
+  // vuelve a mandar lo que no llegó a la hoja
+  function reintentar() {
+    const ya = {}; backendRows().forEach(r => { ya[r.id] = 1; });
+    return Promise.all(readLocal().filter(r => r && r.id && (r.pend != null ? r.pend : !r.deleted && !ya[r.id])).map(r => (r.deleted ? backendRemove(r.id) : backendSave(r))));
   }
 
   function backendSave(r) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        window.SpacioWrite.post("writeContaOpex", {
+        return window.SpacioWrite.post("writeContaOpex", {
           id: r.id, kind: r.kind, ym: r.ym, concepto: r.concepto, categoria: r.categoria || "",
           monto: r.monto, moneda: r.currency, url: r.fileUrl || "", archivo: r.fileName || "",
-        }).then(x => { if (x && x.ok) writeLocal(readLocal().map(l => { if (l.id === r.id) l.pend = false; return l; })); }).catch(() => {});
+        }).then(x => { if (x && x.ok) guardado(r.id); }).catch(() => {});
       }
     } catch (e) {}
   }
 
-  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, RATE };
+  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, reintentar, RATE };
 })();

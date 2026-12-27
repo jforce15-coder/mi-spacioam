@@ -37,7 +37,7 @@ Las hojas mensuales y los PDF del banco son privados. La app pide los movimiento
 apps-script/contabanco.js), solo para el administrador principal y el contador. Un mes nuevo se agrega a CB_HOJAS_, y su
 hoja se comparte con la cuenta que publica este Apps Script. En el código nunca van movimientos ni números de cuenta
 completos (solo los cuatro últimos dígitos). Lo que Contabilidad guarda en el navegador se declara en conta-privado.js:
-se borra al salir o si entra otra persona. Lo revisa .github/conta-banco.js.
+al salir se guarda en la hoja de Mi y se borra de ahí; lo que no llegó queda apartado para su dueño. Lo revisa .github/conta-banco.js.
 
 
 REGLA — Fee de Spacio AM exonerado un mes (18-nov-2026, Hub #825)

@@ -168,7 +168,8 @@ function cfEmitCats() {
   const extra = [...new Set(custom.concat(used))].filter(v => !set.has(v));
   return CF_EMIT_BASE.map(c => ({ value: c.value, label: c.value, sub: c.sub, kw: c.kw })).concat(extra.map(v => ({ value: v, label: v, sub: "Agregada" })));
 }
-function cfAddEmitCat(v) { let a = []; try { a = JSON.parse(localStorage.getItem(CF_EMIT_CUSTOM_KEY)) || []; } catch (e) {} if (a.indexOf(v) < 0) { a.push(v); try { localStorage.setItem(CF_EMIT_CUSTOM_KEY, JSON.stringify(a)); } catch (e) {} } }
+function cfAprendio() { if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio(); }   // también a la hoja de Mi (conta-privado.js)
+function cfAddEmitCat(v) { let a = []; try { a = JSON.parse(localStorage.getItem(CF_EMIT_CUSTOM_KEY)) || []; } catch (e) {} if (a.indexOf(v) < 0) { a.push(v); try { localStorage.setItem(CF_EMIT_CUSTOM_KEY, JSON.stringify(a)); } catch (e) {} cfAprendio(); } }
 // sugiere por las descripciones de las líneas
 function cfSuggestEmit(inv) {
   const t = window.SaRows.norm((inv.items || []).map(i => i.desc).join(" ") + " " + (inv.desc || ""));
@@ -584,13 +585,19 @@ function ContaFacturasSection({ lang }) {
   const loadGrow = async (sid) => {
     sid = String(sid || "").trim().replace(/^.*\/d\/([^/]+).*$/, "$1");
     if (!sid) { setGrow(null); setGrowMsg(""); return; }
-    try { localStorage.setItem(CF_GROW_KEY, sid); } catch (e) {}
+    if (sid !== cfGrowId()) { try { localStorage.setItem(CF_GROW_KEY, sid); } catch (e) {} cfAprendio(); }
     setGrowMsg(tr("Leyendo Grow…", "Reading Grow…"));
     try { const g = await cfGrowLoad(sid); setGrow(g); setGrowMsg(g.length ? tr(g.length + " factura(s) de ejecución en Grow.", g.length + " Grow invoices.") : tr("Grow conectado, pero aún no tiene facturas de ejecución cargadas.", "Grow connected, no execution invoices yet.")); }
     catch (e) { setGrow(null); setGrowMsg(e.message || tr("No se pudo leer Grow.", "Could not read Grow.")); }
   };
   cfUseEffect(() => { if (growId) loadGrow(growId); }, []);
   const [catsTick, setCatsTick] = cfUseState(0);
+  // llegó lo que ya estaba guardado en la hoja de Mi: categorías propias y la hoja de Grow
+  cfUseEffect(() => {
+    let g = cfGrowId();
+    const h = () => { setCatsTick(t => t + 1); const n = cfGrowId(); if (n && n !== g) { g = n; setGrowId(n); loadGrow(n); } };
+    window.addEventListener("sa-conta-aprendido", h); return () => window.removeEventListener("sa-conta-aprendido", h);
+  }, []);
 
   // gastos de "insumos & gastos" que ya traen factura (authProductos / authTarifa)
   cfUseEffect(() => {
@@ -992,7 +999,7 @@ function ContaFacturasSection({ lang }) {
 const LT_MAP_KEY = "sa-lt-map";   // { cuenta|depositante normalizado : property_name }
 const LT_DRAFT_KEY = "sa-lt-draft";
 function ltMap() { try { return JSON.parse(localStorage.getItem(LT_MAP_KEY)) || {}; } catch (e) { return {}; } }
-function ltRemember(d) { const m = ltMap(); [d.cuenta, d.depositante].filter(Boolean).forEach(k => { m[window.SaRows.norm(k)] = d.property_name; }); try { localStorage.setItem(LT_MAP_KEY, JSON.stringify(m)); } catch (e) {} }
+function ltRemember(d) { const m = ltMap(); [d.cuenta, d.depositante].filter(Boolean).forEach(k => { m[window.SaRows.norm(k)] = d.property_name; }); try { localStorage.setItem(LT_MAP_KEY, JSON.stringify(m)); } catch (e) {} cfAprendio(); }
 async function ltPdfText(file) {
   if (!(await window.SpacioLibs.cargar("pdf"))) return "";
   const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;

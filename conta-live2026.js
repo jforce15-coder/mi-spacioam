@@ -54,7 +54,8 @@
 
   let enCurso = null, listo = false;
   async function pedir() {
-    const r = await window.SpacioWrite.post("contaMeses", {});
+    // a la vez, lo aprendido: con eso se clasifica lo que la hoja dejó en blanco
+    const [r] = await Promise.all([window.SpacioWrite.post("contaMeses", {}), window.SpacioContaPrivado.sincronizar()]);
     if (r && r.ok) {
       (r.estados || []).forEach(e => persist(armar(e)));
       listo = !(r.fallas || []).length;

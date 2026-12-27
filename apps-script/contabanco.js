@@ -4,9 +4,10 @@
      Las hojas son las de CB_HOJAS_ y ninguna más: lo que mande el navegador no cambia qué se abre.
      Entrega los movimientos por mes y cuenta (op-gtq, op-usd, pr-gtq, pr-usd); nunca el número de cuenta. Una hoja que
      no se pudo abrir sale en «fallas» (su mes) y las demás llegan igual.
+   · contaPreferencias: lo que Contabilidad aprende y las preferencias de quien la edita (al final de este archivo).
    · contaAgregar: suma a la pestaña «Contabilidad» los movimientos que falten de un mes y una cuenta. No borra ni cambia
      filas y repetirla no duplica. Sin aplicar:true solo cuenta. Responde conteos, nunca movimientos.
-     Solo el administrador principal o el robot.
+     Quien edita Contabilidad (contaEdita_) o el robot del Hub.
    Prueba con dobles: .github/conta-banco.js.
    ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
 
@@ -76,9 +77,15 @@ function cbPestana_(aoa) {
   return { ym: Object.keys(meses).sort(function (a, b) { return meses[b] - meses[a]; })[0], filas: filas };   // el mes sale de las fechas
 }
 
+/* Quién edita Contabilidad: el administrador principal, o quien trae la llave MI_ADMIN_TOKEN. El contador la ve y no la edita.
+   Es la misma regla con que doPost deja pasar writeConta (esAdmin). */
+function contaEdita_(body, ses) {
+  var llave = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");
+  return String((ses && ses.apps && ses.apps.mi) || "") === "admin_principal" || !!(llave && body.token === llave);
+}
 /* body: { ym, account, currency, rows (como writeConta), aplicar } */
 function contaAgregarOp_(body, ses) {
-  if (String((ses && ses.apps && ses.apps.mi) || "") !== "admin_principal" && !esRobot_(body)) return { ok: false, error: "unauthorized" };
+  if (!contaEdita_(body, ses) && !esRobot_(body)) return { ok: false, error: "unauthorized" };
   var ym = String(body.ym || ""), cuenta = String(body.account || ""), rows = body.rows;
   if (!/^\d{4}-\d{2}$/.test(ym) || !CB_MONEDA_[cuenta] || !Array.isArray(rows) || !rows.length) return { ok: false, error: "faltan ym (2026-05), account o rows" };
   if (rows.some(function (r) { return String((r && r.date) || "").slice(0, 7) !== ym; })) return { ok: false, error: "hay movimientos de otro mes; no toqué nada" };
@@ -130,4 +137,54 @@ function cbFaltan_(rows, hay) {
     if (quedan[k]) { quedan[k]--; return false; }
     return true;
   });
+}
+
+/* ── Lo que Contabilidad aprende: qué etiqueta lleva cada texto del banco, las categorías propias de facturas emitidas, de
+   qué propiedad es cada depositante de Long term y la hoja de Grow. Vive en su pestaña de la hoja de Mi (la crea este
+   código), que leerHojas no entrega. La leen quienes ven Contabilidad; la escribe solo quien la edita.
+   body.cambios: [{ tipo, clave, valor, antes }]; «antes» es lo último que ese navegador supo de la hoja ("" si nada). Un
+   cambio entra si la hoja sigue así; si ya hay otra cosa, se queda la de la hoja. Responde todo lo guardado.
+   Clave y valor van como texto JSON: la hoja no los vuelve número, fecha ni fórmula. ── */
+var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1, grow: 1 };
+function contaPreferenciasOp_(body, ses) {
+  if (!ses) return { ok: false, error: "session" };
+  var rol = String((ses.apps && ses.apps.mi) || ""), cambios = body.cambios || [];
+  if (rol !== "admin_principal" && rol !== "contador") return { ok: false, error: "unauthorized" };
+  if (!cambios.length) return { ok: true, datos: cbPrefDatos_(cbPrefFilas_(SpreadsheetApp.openById(SA_SHEET_ID).getSheetByName(CB_PREF_TAB_))) };
+  if (!contaEdita_(body, ses)) return { ok: false, error: "unauthorized" };
+  if (!Array.isArray(cambios) || cambios.length > 1000 || cambios.some(function (c) {
+    return !c || !CB_PREF_.hasOwnProperty(c.tipo) || typeof c.clave !== "string" || !c.clave || c.clave.length > 2000 || typeof c.valor !== "string" || !c.valor || c.valor.length > 2000;
+  })) return { ok: false, error: "cambios no válidos; no guardé ninguno" };
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(8000); } catch (e) { return { ok: false, busy: true, error: "la hoja está ocupada; intenta en unos segundos" }; }
+  try {
+    var ss = SpreadsheetApp.openById(SA_SHEET_ID), sh = ss.getSheetByName(CB_PREF_TAB_);
+    if (!sh) { sh = ss.insertSheet(CB_PREF_TAB_); sh.getRange(1, 1, 1, 4).setValues([["tipo", "clave", "valor", "cuando"]]); }
+    var filas = cbPrefFilas_(sh), donde = {}, nuevas = [], ahora = new Date();
+    filas.forEach(function (f, i) { donde[f.tipo + "|" + f.clave] = i; });
+    cambios.forEach(function (c) {
+      var k = c.tipo + "|" + c.clave, i = donde[k];
+      if (i == null) { donde[k] = filas.length; filas.push({ tipo: c.tipo, clave: c.clave, valor: c.valor }); nuevas.push([c.tipo, JSON.stringify(c.clave), JSON.stringify(c.valor), ahora]); }
+      else if (filas[i].valor !== c.valor && filas[i].valor === c.antes && filas[i].fila) {
+        filas[i].valor = c.valor;
+        sh.getRange(filas[i].fila, 3, 1, 2).setValues([[JSON.stringify(c.valor), ahora]]);
+      }
+    });
+    if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 4).setValues(nuevas);
+    SpreadsheetApp.flush();
+    return { ok: true, datos: cbPrefDatos_(cbPrefFilas_(sh)) };   // leído de vuelta: solo se confirma lo que quedó
+  } finally { lock.releaseLock(); }
+}
+function cbPrefFilas_(sh) {
+  if (!sh || sh.getLastRow() < 2) return [];
+  var out = [];
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (f, i) {
+    try { out.push({ fila: i + 2, tipo: String(f[0]), clave: JSON.parse(f[1]), valor: JSON.parse(f[2]) }); } catch (e) {}
+  });
+  return out;
+}
+function cbPrefDatos_(filas) {
+  var d = {}; Object.keys(CB_PREF_).forEach(function (t) { d[t] = []; });
+  filas.forEach(function (f) { if (d[f.tipo]) d[f.tipo].push([f.clave, f.valor]); });
+  return d;
 }

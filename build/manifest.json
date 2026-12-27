@@ -63,12 +63,12 @@
   {
    "src": "conta.jsx",
    "out": "conta.js",
-   "h": "e4ca7a0b82"
+   "h": "43aa1e5fcc"
   },
   {
    "src": "conta-facturas.jsx",
    "out": "conta-facturas.js",
-   "h": "d3a8beb028"
+   "h": "7ca4a96157"
   },
   {
    "src": "contratos.jsx",
@@ -93,7 +93,7 @@
   {
    "src": "main.jsx",
    "out": "main.js",
-   "h": "9386c4484f"
+   "h": "b8778758c7"
   }
  ]
 }
