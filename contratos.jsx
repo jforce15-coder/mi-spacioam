@@ -56,19 +56,13 @@ function ctPropOptions() { return [...new Set(ctProps().map(p => p.name))].sort(
 function ctUseTick() { const [, set] = ctUseState(0); ctUseEffect(() => { const h = () => set(x => x + 1); window.addEventListener("sa-rows", h); return () => window.removeEventListener("sa-rows", h); }, []); }
 const CT_ESTADO = { firmado: "Firmado", enviado: "Enviado a firma", programado: "Programado", borrador: "Borrador", parcial: "Firma parcial", cancelado: "Cancelado", anulado: "Anulado" };
 
-// JSONP contra el Web App de contratos (evita CORS)
-function ctJsonp(url, params, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const cb = "__saCt" + Date.now() + Math.floor(Math.random() * 1000);
-    const qs = Object.keys(params).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(params[k])).join("&");
-    const s = document.createElement("script");
-    const done = (fn, v) => { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); fn(v); };
-    const t = setTimeout(() => done(reject, new Error("timeout")), timeoutMs || 45000);
-    window[cb] = (data) => done(resolve, data);
-    s.onerror = () => done(reject, new Error("network"));
-    s.src = url + (url.indexOf("?") >= 0 ? "&" : "?") + qs + "&callback=" + cb;
-    document.body.appendChild(s);
-  });
+// Lee el Web App de contratos por POST: sa-sesion.js agrega la sesión de quien entró. Si este navegador guardó la dirección de antes, va a la de hoy.
+const CT_DOCS_EXEC = "https://script.google.com/macros/s/AKfycbxcz_zjz39kRCfwQLLIk7HugqwqNGe2VKpf8okRemCrDvoVEgVCezeou9w5pfNjuXlE/exec";
+function ctPedir(url, body, timeoutMs) {
+  let t;
+  const limite = new Promise((_, no) => { t = setTimeout(() => no(new Error("timeout")), timeoutMs || 90000); });
+  const pedido = fetch(/AKfycbz2_KDtQ5Wm8/.test(url) ? CT_DOCS_EXEC : url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) }).then(r => r.json());
+  return Promise.race([pedido, limite]).finally(() => clearTimeout(t));
 }
 
 function CtRow({ icon, title, meta, hint, children, actions }) {
@@ -104,7 +98,8 @@ function ContratosSetupCard({ lang }) {
     localStorage.setItem(CT_DOCS_URL_KEY, url); localStorage.setItem(CT_DOCS_TOKEN_KEY, docsToken.trim());
     setBusy("sync"); setMsg("");
     try {
-      const r = await ctJsonp(url, { action: "listarDocs", token: docsToken.trim() });
+      const r = await ctPedir(url, { action: "listarDocs", token: docsToken.trim() });
+      if (r && r.error === "session") { setMsg(tr("Tu sesión terminó. Vuelve a entrar a Mi e intenta de nuevo.", "Your session ended. Sign in to Mi again and retry.")); setBusy(""); return; }
       if (!r || !r.ok) throw new Error((r && r.error) || "sin respuesta");
       const byId = {}; saved.forEach(s => { byId[s.id] = s; });
       const list = (r.docs || []).filter(d => d && d.id && (d.propiedad || d.propiedadNombre || (d.data && (d.data.propiedadNombre || d.data.propiedadId)) || /cohost|co-host|propiet/i.test(String(d.tipo || "") + " " + String(d.categoria || ""))))
