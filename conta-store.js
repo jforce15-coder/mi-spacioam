@@ -61,7 +61,7 @@
   function getStatement(ym, accId) {
     ordenar();
     const s = leer(PREFIX + key(ym, accId));
-    if (s && !s.borrado) return s;
+    if (s && !s.borrado) return Object.assign({}, s, { rows: contar(ym, accId, s.rows) });
     const b = !s && backendStatement(ym, accId); if (b) return b;
     const L = (window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId)) || null;
     return L && Object.assign({}, L, { rows: contar(ym, accId, L.rows) });
@@ -96,8 +96,8 @@
   function difiere(s) {
     if (!s) return false;
     if (!window.SpacioData || !window.SpacioData.conta) return true;
-    const juego = st => [...new Set(numerar(st && st.rows, clasificado))].sort().join("\n");
-    return juego(s) !== juego(backendStatement(s.ym, s.accId));
+    const juego = filas => [...new Set(numerar(enteras(filas), clasificado))].sort().join("\n"), b = backendStatement(s.ym, s.accId);
+    return juego(contar(s.ym, s.accId, s.rows)) !== juego(b && b.rows);
   }
   function clavesViejas() {
     let l = []; try { l = Object.keys(localStorage); } catch (e) {}
@@ -114,7 +114,7 @@
     const van = {}; readIndex().forEach(k => { const s = leer(PREFIX + k); if (s && s.pend && s.elegida) van[s.elegida] = 1; });
     return clavesViejas().filter(c => !van[c]).map(clave => {
       const s = leer(clave) || {}, st = backendStatement(s.ym, s.accId);
-      return { clave, ym: s.ym, accId: s.accId, borrado: !!s.borrado, cambios: comparar(s.rows, st && st.rows) };
+      return { clave, ym: s.ym, accId: s.accId, borrado: !!s.borrado, cambios: comparar(enteras(s.rows), enteras(st && st.rows)) };
     });
   }
   // la copia sigue guardada hasta que la hoja confirma (guardado): si no llega, no se pierde
@@ -171,7 +171,7 @@
     const L = window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId), s = leer(PREFIX + key(ym, accId));
     const aqui = s && !s.borrado ? s : !s && backendStatement(ym, accId);
     if (!L || !L.rows.length || !aqui) return null;
-    const p = parear(aqui.rows, L.rows, ym), { faltan, sobran } = p;
+    const filas = enteras(aqui.rows), p = parear(filas, L.rows, ym), { faltan, sobran } = p;
     // solo cuenta la etiqueta que trae el banco: la que la app puso sola (auto) no es otra versión
     const etiquetas = p.iguales.filter(({ m, b }) => b.source === "sheet" && ((b.tag || "") !== (m.tag || "") || (b.category || "") !== (m.category || ""))).length;
     if (!faltan.length && !sobran.length && !etiquetas) return null;
@@ -184,7 +184,7 @@
     const pierde = campos => sobran.filter(m => campos.some(k => m[k] && (queda.get(m) || {})[k] !== m[k])).length;
     const casi = (n, de) => n >= 3 && n >= de * 0.8;
     return { ym, accId, faltan, sobran, repetidas: p.repetidas, etiquetas, marca, agrega, quita, cambia, conEtiqueta: pierde(["tag", "category"]), conFactura: pierde(["factura"]),
-      formato: casi(agrega, L.rows.length) && casi(quita, aqui.rows.length), elegido: (leer(ELEGIDO) || {})[key(ym, accId)] === marca };
+      formato: casi(agrega, L.rows.length) && casi(quita, filas.length), elegido: (leer(ELEGIDO) || {})[key(ym, accId)] === marca };
   }
   function bancoDistintos() {
     return allKeys().map(k => { const [ym, accId] = k.split("|"); return bancoDistinto(ym, accId); }).filter(Boolean).sort((a, b) => (a.ym + a.accId < b.ym + b.accId ? 1 : -1));
@@ -200,7 +200,7 @@
      factura. Si parece un cambio de formato no hace nada. Responde si la hoja lo confirmó. */
   function usarBanco(ym, accId) {
     const d = bancoDistinto(ym, accId); if (!d || d.formato) return Promise.resolve(false);
-    const s = getStatement(ym, accId), L = window.SpacioContaLive.getStatement(ym, accId), p = parear(s.rows, L.rows, ym), soloEtiquetas = !d.faltan.length && !d.sobran.length;
+    const s = getStatement(ym, accId), L = window.SpacioContaLive.getStatement(ym, accId), p = parear(enteras(s.rows), L.rows, ym), soloEtiquetas = !d.faltan.length && !d.sobran.length;
     s.rows = L.rows.map(r => {
       const ms = p.de.get(r); if (!ms) return Object.assign({}, r);
       const c = clasificacion(ms);
@@ -214,10 +214,12 @@
 
   /* Cuántas veces cuenta una fila repetida (fecha, documento, descripción, montos y saldo iguales). La usan el estado de cuenta y el
      Resumen (bankRows en conta-pl.jsx lee de aquí):
-     · escrita en dos guardados distintos: una.  · sin documento ni saldo, en el mismo guardado (con su hora): cada una.
-     · con documento o saldo, o si del guardado solo se sabe el día: una, y se le pregunta al administrador (dudosa: cuántas hay).
-       Lo que responde vive en la hoja (contaPreferencias) y manda desde entonces. Una fila sin responder se guarda las veces que está. */
-  const DOBLES = "sa-conta-dobles";          // movimiento → "cuántas son/cuántas había"; "?/n": sin responder
+     · escrita en dos guardados distintos: una.  · dos veces en el mismo guardado: una, y se le pregunta al administrador (dudosa:
+       cuántas hay). Sin excepción: ningún total cambia sin decirlo. Lo que responde vive en la hoja (contaPreferencias) y manda desde
+       entonces. Una fila sin responder se guarda las veces que está. */
+  const DOBLES = "sa-conta-dobles";          // movimiento → "cuántas son/cuántas había"; "visto|mes|cuenta" → el cambio del Resumen que ya se vio
+  // las filas como están escritas: la que espera respuesta, las veces que está
+  const enteras = filas => [].concat(...(filas || []).map(r => { if (!r.dudosa) return [r]; const u = Object.assign({}, r); delete u.dudosa; return Array.from({ length: r.dudosa }, () => Object.assign({}, u)); }));
   const claveDoble = (ym, accId, r) => [ym, accId, movimiento(Object.assign({}, r, { date: fechaIgual(r.date, ym) })), String(r.desc || "").trim()].join("|").slice(0, 1900);
   function anotarDobles(pares) { if (!pares.length) return; const m = leer(DOBLES) || {}; pares.forEach(([k, v]) => { m[k] = v; }); poner(DOBLES, m); if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio(); }
   function contar(ym, accId, filas, guardadoDe) {
@@ -225,10 +227,9 @@
     (filas || []).forEach(r => { const k = [r.date, r.doc, r.desc, r.debit, r.credit, r.saldo].join("|"); if (!grupos.has(k)) { grupos.set(k, []); out.push(k); } grupos.get(k).push(r); });
     return [].concat(...out.map(k => {
       const rs = grupos.get(k); if (rs.length < 2) return rs;
-      const veces = {}, lote = r => (guardadoDe ? guardadoDe(r) : "ahora 0:00"); rs.forEach(r => { const g = lote(r); veces[g] = (veces[g] || 0) + 1; });
+      const veces = {}, lote = r => (guardadoDe ? guardadoDe(r) : ""); rs.forEach(r => { const g = lote(r); veces[g] = (veces[g] || 0) + 1; });
       const mas = Math.max(...Object.values(veces)), [son, de] = String(dicho[claveDoble(ym, accId, rs[0])] || "").split("/");
-      const seguras = sinSenas(rs[0]) && son !== "?" ? Math.max(1, ...Object.keys(veces).filter(g => /\d:\d\d/.test(g)).map(g => veces[g])) : 1;
-      const respondio = +son > 0 && +de === mas, n = respondio ? Math.min(+son, mas) : seguras, dudosa = !respondio && mas > seguras ? mas : 0;
+      const respondio = +son > 0 && +de === mas, n = respondio ? Math.min(+son, mas) : 1, dudosa = !respondio && mas > 1 ? mas : 0;
       // de cada una queda la última escritura, salvo que pierda una etiqueta o una factura que otra sí tenía
       const quedan = [], va = {};
       rs.forEach(r => {
@@ -242,6 +243,28 @@
   }
   // las que esperan respuesta: [{ ym, accId, fila, veces }]
   function dobles() { return [].concat(...listStatements().map(s => (s.rows || []).filter(r => r.dudosa).map(r => ({ ym: s.ym, accId: s.accId, fila: r, veces: r.dudosa })))); }
+  /* Hasta 2026 el Resumen contaba una sola vez dos movimientos con la misma fecha, documento, descripción y monto aunque su saldo
+     fuera distinto, y sumaba también lo que la hoja decía de un mes ya cambiado aquí. Donde su total cambia por eso se dice una vez, por
+     mes y cuenta: [{ ym, accId, debe: [antes, ahora], haber: [antes, ahora], suman: [filas], salen: [filas], marca }] */
+  const CAMBIO_HASTA = "2026-12";
+  function cambios() {
+    const dicho = leer(DOBLES) || {}, monto = (f, c) => f.reduce((t, r) => t + (+r[c] || 0), 0), out = [];
+    const igual = r => [r.date, r.doc || "", r.desc || "", +r.debit || 0, +r.credit || 0].join("|"), entera = r => igual(r) + "|" + r.saldo;
+    allKeys().forEach(k => {
+      const [ym, accId] = k.split("|"); if (ym.slice(0, 7) > CAMBIO_HASTA) return;
+      const st = getStatement(ym, accId), s = leer(PREFIX + k), g = new Map(), extra = [];
+      let suman = [];
+      ((st && st.rows) || []).forEach(r => { if (!+r.debit && !+r.credit) return; const c = igual(r), m = g.get(c) || new Map(); g.set(c, m); m.set(entera(r), r); });
+      g.forEach(m => { if (m.size > 1) { const f = [...m.values()]; suman = suman.concat(f); extra.push(...f.slice(1)); } });
+      const yaSale = {}, salen = s && s.savedAt < CARGA ? backendRows().filter(r => { const c = igual(r); if (r.ym !== ym || r.account !== accId || (!+r.debit && !+r.credit) || g.has(c) || yaSale[c]) return false; return (yaSale[c] = true); }) : [];
+      if (!extra.length && !salen.length) return;
+      const una = [].concat(...[...g.values()].map(m => [m.values().next().value])).concat(salen);
+      const par = c => { const a = monto(una, c); return [a, a + monto(extra, c) - monto(salen, c)].map(n => Math.round(n * 100) / 100); }, debe = par("debit"), haber = par("credit"), marca = debe.concat(haber).join(">");
+      if (dicho["visto|" + k] !== marca) out.push({ ym, accId, debe, haber, suman, salen, marca });
+    });
+    return out.sort((a, b) => (a.ym + a.accId < b.ym + b.accId ? 1 : -1));
+  }
+  function cambioVisto(c) { anotarDobles([["visto|" + key(c.ym, c.accId), c.marca]]); }
   function responderDoble(d, son) {
     const k = claveDoble(d.ym, d.accId, d.fila), s = leer(PREFIX + key(d.ym, d.accId));
     anotarDobles([[k, son + "/" + d.veces]]);
@@ -314,8 +337,7 @@
     const k = key(stmt.ym, stmt.accId);
     turnos[k] = (turnos[k] || Promise.resolve()).then(async () => {
       const s = leer(PREFIX + k); if (!s) return false; if (s.pend === false) return true;   // sin copia: ya se apartó, no se manda
-      let r = null; const filas = [].concat(...(s.rows || []).map(x => Array(x.dudosa || 1).fill(x)));
-      anotarDobles((s.rows || []).filter(x => x.dudosa).map(x => [claveDoble(s.ym, s.accId, x), "?/" + x.dudosa]));
+      let r = null; const filas = enteras(s.rows);
       try {
         if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) r = await window.SpacioWrite.post("writeConta", {
           ym: s.ym, account: s.accId, currency: s.currency, base: s.base || "0",
@@ -369,6 +391,6 @@
 
   window.SpacioContaStore = {
     getStatement, saveStatement, rowsForMonth, listStatements, listMonths, statementsForMonth, deleteStatement, reintentar,
-    difiere, viejas, usarVieja, descartarVieja, fallidos, soloAqui, huella, bancoDistinto, bancoDistintos, dejarGuardado, usarBanco, dobles, responderDoble,
+    difiere, viejas, usarVieja, descartarVieja, fallidos, soloAqui, huella, bancoDistinto, bancoDistintos, dejarGuardado, usarBanco, dobles, responderDoble, cambios, cambioVisto,
   };
 })();

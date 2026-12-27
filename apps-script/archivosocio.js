@@ -32,6 +32,22 @@ function sa_subirForma_(body, b) {
 /* ── Los archivos de los gastos de Contabilidad («opex») son privados: no se comparten por enlace. Los entrega «verArchivoGasto»
    al administrador principal y al contador, con su sesión, y solo si están en el registro como de un gasto. ── */
 function sa_archivoId_(url) { var m = String(url || "").match(/(?:\/d\/|[?&]id=)([A-Za-z0-9_-]+)/); return m ? m[1] : ""; }
+/* Su carpeta: aparte de la de Mi, para que no hereden a las personas de esa. La crea el servidor en el Drive de la cuenta que publica y
+   recuerda cuál es. Si no se puede abrir es un error, nunca otra carpeta vacía. */
+function sa_carpetaGastos_() {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty("MI_CARPETA_GASTOS"), f = null;
+  if (id) { f = DriveApp.getFolderById(id); if (f.isTrashed()) f = null; }
+  if (!f) { f = DriveApp.createFolder("Mi - Gastos de la empresa"); P.setProperty("MI_CARPETA_GASTOS", f.getId()); }
+  if (!sa_soloNuestro_(f)) throw new Error("La carpeta de gastos está compartida con alguien más. Déjala solo para la cuenta del Apps Script.");
+  return f;
+}
+/* Deja un archivo o una carpeta sin enlace y responde leyendo cómo quedó: privado y sin nadie más que su dueño. Permission.NONE solo
+   vale junto con Access.ANYONE (documentación de Apps Script); con PRIVATE va VIEW. */
+function sa_soloNuestro_(x) {
+  try { x.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW); } catch (e) {}
+  var o = x.getOwner(), mio = o ? o.getEmail() : "";
+  return String(x.getSharingAccess()) === String(DriveApp.Access.PRIVATE) && x.getEditors().concat(x.getViewers()).every(function (u) { return u.getEmail() === mio; });
+}
 /* Las filas del registro (de abajo hacia arriba) de un archivo de gasto. */
 function sa_gastoEnRegistro_(ss, url) {
   var sh = ss.getSheetByName(SA_FILES_TAB), id = sa_archivoId_(url), out = []; if (!sh || !id) return out;
@@ -44,19 +60,20 @@ function sa_verGastoOp_(body, ses) {
   var rol = String((ses.apps && ses.apps.mi) || "");
   if (rol !== "admin_principal" && rol !== "contador") return { ok: false, error: "unauthorized" };
   if (!sa_gastoEnRegistro_(SpreadsheetApp.openById(SA_SHEET_ID), body.url).length) return { ok: false, error: "ese archivo no es de un gasto" };
-  var f = DriveApp.getFileById(sa_archivoId_(body.url)), blob = f.getBlob(), bytes = blob.getBytes();
+  var f = DriveApp.getFileById(sa_archivoId_(body.url));
   if (f.isTrashed()) return { ok: false, error: "ese archivo está en la papelera" };
-  if (bytes.length > 15 * 1024 * 1024) return { ok: false, error: "el archivo es demasiado grande para verlo aquí" };
+  if (f.getSize() > 15 * 1024 * 1024) return { ok: false, error: "el archivo es demasiado grande para verlo aquí" };
+  var blob = f.getBlob(), bytes = blob.getBytes();
   return { ok: true, nombre: f.getName(), mime: blob.getContentType() || "application/octet-stream", b64: Utilities.base64Encode(bytes) };
 }
 /* Al quitar un gasto: su archivo, a la papelera de Drive (nunca borrado del todo), y fuera del registro. Si otro gasto usa el mismo
-   archivo, se queda. Si Drive no deja, da error y el gasto tampoco se quita: la página lo vuelve a intentar. */
+   archivo, se queda. Si Drive no deja, el gasto tampoco se quita (code «papelera»): la página lo dice y lo vuelve a intentar. */
 function sa_gastoArchivoFuera_(ss, url, id) {
   var filas = sa_gastoEnRegistro_(ss, url), fid = sa_archivoId_(url); if (!filas.length) return 0;
   var sh = ss.getSheetByName(SA_OPEX_TAB), map = sh ? sa_headerMap(sh) : {}, d = sh ? sh.getDataRange().getValues() : [];
   if (d.slice(1).some(function (f) { return String(f[map["id"]]) !== id && sa_archivoId_(f[map["url"]]) === fid; })) return 0;
   var file = null; try { file = DriveApp.getFileById(fid); } catch (e) {}   // ya no existe
-  if (file) file.setTrashed(true);
+  if (file) try { file.setTrashed(true); } catch (e) { return -1; }
   filas.forEach(function (r) { ss.getSheetByName(SA_FILES_TAB).deleteRow(r); });
   return 1;
 }

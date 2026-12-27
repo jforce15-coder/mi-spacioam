@@ -322,21 +322,42 @@ function contaBancoQueCambia(d, tr) {
     tr("Los demás conservan su etiqueta, su categoría y su factura.", "The rest keep their tag, category and invoice."),
   ].filter(Boolean).join(" ");
 }
-/* Filas repetidas que no se sabe si son una o varias: cuentan una vez y el administrador lo dice (dobles en conta-store.js). */
+/* Donde el total del Resumen cambia por contar bien los movimientos (cambios en conta-store.js): se dice una vez, con ellos a la vista. */
+function ContaCambios({ lista, visto, nombre, tr }) {
+  const dinero = (n, c) => contaMoney(n, (window.SpacioConta.accountById(c.accId) || {}).currency);
+  const linea = (c, r, i) => <div key={i} style={{ fontSize: 12, marginTop: 4, overflowWrap: "anywhere" }}>{contaBIDate(r.date)} · {r.desc} · {dinero(r.debit || r.credit, c)}{+r.saldo ? tr(" · saldo ", " · balance ") + dinero(r.saldo, c) : ""}</div>;
+  const de = (c, par, que) => par[0] !== par[1] && <div>{que} {tr("cambia de ", "changes from ")}<strong>{dinero(par[0], c)}</strong>{tr(" a ", " to ")}<strong>{dinero(par[1], c)}</strong>.</div>;
+  return lista.map(c => (
+    <div key={c.ym + c.accId} className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "flex-start" }}>
+      <Icon name="alert" size={18} stroke="var(--peach)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div>{nombre(c)}. {tr("En el Resumen contable este mes cambia", "This month changes in the accounting summary")} {c.suman.length ? tr("porque hay dos movimientos iguales y antes contaba uno.", "because there are two matching lines and only one was counted.") : tr("porque sumaba movimientos que ya no están en el estado de cuenta.", "because it added lines that are no longer in the statement.")}</div>
+        {de(c, c.debe, tr("Lo que salió", "Money out"))}{de(c, c.haber, tr("Lo que entró", "Money in"))}
+        {c.suman.map((r, i) => linea(c, r, i))}
+        {c.salen.length > 0 && <div style={{ fontSize: 12, marginTop: 8 }}>{tr("Ya no se suman:", "No longer added:")}</div>}
+        {c.salen.map((r, i) => linea(c, r, "s" + i))}
+        {visto && <button type="button" className="sa-file-btn ghost" onClick={() => visto(c)} style={{ padding: "7px 13px", fontSize: 11, marginTop: 10 }}>{tr("Entendido", "Got it")}</button>}
+      </div>
+    </div>
+  ));
+}
+/* Filas repetidas que no se sabe si son una o varias: cuentan una vez y el administrador lo dice (dobles en conta-store.js).
+   El contador ve lo mismo, sin botones. */
 function ContaDobles({ lista, responder, nombre, tr }) {
   if (!lista.length) return null;
   const fila = (d, i) => (
     <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 10 }}>
       <span style={{ flex: "1 1 240px", minWidth: 0, fontSize: 12, overflowWrap: "anywhere" }}>{nombre(d)} · {contaBIDate(d.fila.date)} · {d.fila.desc} · {contaMoney(d.fila.debit || d.fila.credit, (window.SpacioConta.accountById(d.accId) || {}).currency)} · {tr("está " + d.veces + " veces", "listed " + d.veces + " times")}</span>
-      <button type="button" className="sa-file-btn ghost" onClick={() => responder(d, 1)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Es una", "It's one")}</button>
-      <button type="button" className="sa-file-btn ghost" onClick={() => responder(d, d.veces)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Son " + d.veces, "They're " + d.veces)}</button>
+      {responder && <button type="button" className="sa-file-btn ghost" onClick={() => responder(d, 1)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Es una", "It's one")}</button>}
+      {responder && <button type="button" className="sa-file-btn ghost" onClick={() => responder(d, d.veces)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Son " + d.veces, "They're " + d.veces)}</button>}
     </div>
   );
   return (
     <div className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "flex-start" }}>
       <Icon name="alert" size={18} stroke="var(--peach)" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        {tr("Hay movimientos idénticos y no sabemos si son el mismo. Los contamos una vez hasta que nos digas.", "Some lines are identical and we can't tell if they're the same one. We count them once until you tell us.")}
+        {responder ? tr("Hay movimientos idénticos y no sabemos si son el mismo. Los contamos una vez hasta que nos digas.", "Some lines are identical and we can't tell if they're the same one. We count them once until you tell us.")
+          : tr("Hay movimientos idénticos y no sabemos si son el mismo. Los contamos una vez hasta que el administrador diga.", "Some lines are identical and we can't tell if they're the same one. We count them once until the administrator decides.")}
         {lista.slice(0, 3).map(fila)}
         {lista.length > 3 && <details style={{ marginTop: 6, fontSize: 11.5 }}><summary style={{ cursor: "pointer", padding: "6px 0" }}>{tr("Ver los demás (", "See the rest (") + (lista.length - 3) + ")"}</summary>{lista.slice(3).map(fila)}</details>}
       </div>
@@ -389,7 +410,8 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
   };
   /* Lo guardado frente al mes del banco: se avisa a quien ve Contabilidad y elige el administrador (conta-store.js). */
   const distintos = useMemo(() => window.SpacioContaStore.bancoDistintos(), [tick]);
-  const dobles = useMemo(() => (isAdmin ? window.SpacioContaStore.dobles() : []), [tick]);
+  const dobles = useMemo(() => window.SpacioContaStore.dobles(), [tick]);
+  const cambios = useMemo(() => window.SpacioContaStore.cambios(), [tick]);
   const usarBanco = async (d) => {
     const soloEtiquetas = !d.faltan.length && !d.sobran.length;
     if (await window.saConfirm({ title: tr("¿Usar la versión del banco?", "Use the bank's version?"), label: tr("Mantén para usarla", "Hold to use it"), icon: "download", danger: true, es: lang === "es",
@@ -472,7 +494,8 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
           ))}
         </div>
       )}
-      {isAdmin && (subtab === "estados" || subtab === "pl") && <ContaDobles lista={dobles} responder={(d, son) => { window.SpacioContaStore.responderDoble(d, son); reload(); }} nombre={nombreEstado} tr={tr} />}
+      {(subtab === "estados" || subtab === "pl") && <ContaCambios lista={cambios} visto={isAdmin ? c => { window.SpacioContaStore.cambioVisto(c); reload(); } : null} nombre={nombreEstado} tr={tr} />}
+      {(subtab === "estados" || subtab === "pl") && <ContaDobles lista={dobles} responder={isAdmin ? (d, son) => { window.SpacioContaStore.responderDoble(d, son); reload(); } : null} nombre={nombreEstado} tr={tr} />}
       {isAdmin && subtab === "facturas" ? (
         typeof ContaFacturasSection !== "undefined" ? <ContaFacturasSection lang={lang} /> : null
       ) : isAdmin && subtab === "longterm" ? (

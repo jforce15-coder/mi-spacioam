@@ -59,8 +59,10 @@
     // queda la marca hasta que la hoja confirme que lo quitó: la fila, y su archivo a la papelera
     arr.push({ id, deleted: true, fileUrl: era.fileUrl || "", ts: Date.now(), pend: true });
     writeLocal(arr);
-    backendRemove(id, era.fileUrl);
+    return Promise.resolve(backendRemove(id, era.fileUrl));
   }
+  // gastos quitados cuyo archivo Drive no dejó mover a la papelera: cuántos esperan otro intento
+  function sinPapelera() { return readLocal().filter(r => r && r.deleted && r.pend && r.papelera).length; }
   /* El archivo de un gasto es privado: se pide con la sesión (acción verArchivoGasto) y se abre en otra pestaña. Responde si se pudo. */
   async function abrir(r) {
     const w = window.open("", "_blank");
@@ -72,12 +74,15 @@
       return true;
     } catch (e) { if (w) w.close(); return false; }
   }
-  // llegó a la hoja: deja de estar pendiente
-  function guardado(id) { writeLocal(readLocal().map(l => { if (l.id === id) l.pend = false; return l; })); }
+  // llegó a la hoja: deja de estar pendiente. quitado: si lo que llegó fue quitarlo (la respuesta de agregarlo puede llegar después)
+  function guardado(id, quitado) { writeLocal(readLocal().map(l => { if (l.id === id && !!l.deleted === !!quitado) l.pend = false; return l; })); }
   function backendRemove(id, url) {
     try {
       if (window.SpacioWrite && window.SpacioWrite.enabled && window.SpacioWrite.enabled()) {
-        return window.SpacioWrite.post("deleteContaOpex", { id, url: url || "" }).then(x => { if (x && x.ok) guardado(id); }).catch(() => {});
+        return window.SpacioWrite.post("deleteContaOpex", { id, url: url || "" }).then(x => {
+          if (x && x.ok) guardado(id, true);
+          else if (x && x.code === "papelera") writeLocal(readLocal().map(l => { if (l.id === id) l.papelera = true; return l; }));
+        }).catch(() => {});
       }
     } catch (e) {}
   }
@@ -98,5 +103,5 @@
     } catch (e) {}
   }
 
-  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, abrir, reintentar, RATE };
+  window.SpacioContaOpex = { records, forMonth, forYear, usdOf, totalUsd, add, remove, abrir, sinPapelera, reintentar, RATE };
 })();

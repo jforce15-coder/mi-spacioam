@@ -827,9 +827,8 @@ function sa_uploadFile(ss, body) {
   } else if (!account) { return { ok: false, error: "account requerida" }; }
 
   // carpetas
-  var root = sa_rootFolder();
-  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : kind === "opex" ? "Gastos operativos" : SA_DRIVE_SUPPORT;
-  var kindFolder = sa_getFolder(root, folderName);
+  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : SA_DRIVE_SUPPORT;
+  var kindFolder = kind === "opex" ? sa_carpetaGastos_() : sa_getFolder(sa_rootFolder(), folderName);   // los de gastos, en su propia carpeta privada (archivosocio.js)
   var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : kind === "opex" ? mes : (scope === "owner" ? ("Socio - " + owner) : prop);
   var sub = sa_getFolder(kindFolder, sa_safeName(subName));
 
@@ -868,12 +867,6 @@ function sa_uploadFile(ss, body) {
   // registro: si multiple, APPEND (varias filas); si no, upsert (una fila)
   sa_registerFile(ss, { tipo: kind, scope: scope, owner: owner, property_name: scope === "owner" ? "" : prop, mes: mes, archivo: fileName, url: url, orderId: String(body.orderId || ""), account: account }, body.multiple);
   return { ok: true, url: url, fileName: fileName, folder: sub.getName() };
-}
-
-/* Lo deja sin enlace para nadie. Responde si de verdad quedó así. */
-function sa_soloNuestro_(file) {
-  try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
-  return String(file.getSharingAccess()) === String(DriveApp.Access.PRIVATE);
 }
 
 // Borrar un archivo (factura/deposito) de Drive y de la hoja de registro.
@@ -1393,11 +1386,12 @@ function sa_deleteContaOpex(ss, body) {
   var id = String(body.id || "").trim();
   if (!id) return { ok: false, error: "id requerido" };
   var sh = ss.getSheetByName(SA_OPEX_TAB);
-  if (!sh) { sa_gastoArchivoFuera_(ss, body.url, id); return { ok: true, deleted: 0 }; }
+  var sinPapelera = { ok: false, code: "papelera", error: "Drive no dejó mover el archivo a la papelera" };
+  if (!sh) return sa_gastoArchivoFuera_(ss, body.url, id) < 0 ? sinPapelera : { ok: true, deleted: 0 };
   var map = sa_headerMap(sh); var data = sh.getDataRange().getValues(); var del = 0;
   // primero su archivo a la papelera: el de su fila o, si la fila no llegó a guardarse, el que dice la página
   var suya = data.slice(1).filter(function (f) { return String(f[map["id"]]) === id; })[0];
-  sa_gastoArchivoFuera_(ss, suya ? suya[map["url"]] : body.url, id);
+  if (sa_gastoArchivoFuera_(ss, suya ? suya[map["url"]] : body.url, id) < 0) return sinPapelera;
   for (var r = data.length - 1; r >= 1; r--) { if (String(data[r][map["id"]]) === id) { sh.deleteRow(r + 1); del++; } }
   return { ok: true, deleted: del };
 }

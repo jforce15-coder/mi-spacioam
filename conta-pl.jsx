@@ -512,6 +512,7 @@
               A.opexManual ? { sign: "−", label: tr("Otros gastos manuales", "Manual expenses"), usd: A.opexManual, detail: editable ? A.opexList.map(r => ({ label: r.concepto, usd: OXL.totalUsd([r]) })) : null } : null,
               { sign: "=", eq: true, label: tr("Ingreso neto Spacio AM", "Spacio AM net income"), usd: A.netoSpacio },
             ]}>
+              {window.SpacioContaOpex.sinPapelera() > 0 && <p role="status" style={{ margin: "0 0 12px", fontSize: 12, lineHeight: 1.6, color: "var(--attention-text)" }}>{tr("Quitaste un gasto, pero Drive no dejó mover su archivo a la papelera. El gasto sigue en la hoja; lo intentamos otra vez cada vez que abres Contabilidad.", "You removed an expense, but Drive didn't let us move its file to the trash. The expense is still in the sheet; we try again each time you open Accounting.")}</p>}
               {editable && <OpexForm kind="opex" ym={ym} lang={lang} tr={tr} money={money} list={A.opexList} reload={reload} title={tr("Agregar gasto operativo manual", "Add manual expense")} totalUsd={A.opexManual} />}
             </PLBlock>
           </div>
@@ -616,7 +617,7 @@
                 <span style={{ flex: 1, fontFamily: "var(--sans)", fontSize: 12.5, color: "var(--ink)", letterSpacing: "0.02em" }}>{r.concepto}</span>
                 {r.fileUrl && <button type="button" onClick={async () => { setAviso(""); if (!(await OX.abrir(r))) setAviso(tr("No pudimos abrir el archivo. Intenta otra vez.", "We couldn't open the file. Try again.")); }} title={r.fileName} aria-label={tr("Ver el archivo", "View the file")} style={{ border: "none", background: "transparent", cursor: "pointer", padding: 6, color: "var(--fg-muted)", display: "inline-flex" }}><Icon name="file" size={14} stroke="currentColor" /></button>}
                 <span style={{ fontFamily: "var(--sans)", fontSize: 12.5, fontWeight: 600, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>{r.currency === "GTQ" ? "Q" : "$"}{(+r.monto).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                <button onClick={() => { OX.remove(r.id); reload(); }} title={tr("Eliminar", "Delete")} style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--fg-muted)", display: "inline-flex", padding: 2 }}><Icon name="x" size={14} stroke="currentColor" /></button>
+                <button onClick={() => { OX.remove(r.id).then(reload); reload(); }} title={tr("Eliminar", "Delete")} style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--fg-muted)", display: "inline-flex", padding: 2 }}><Icon name="x" size={14} stroke="currentColor" /></button>
               </div>
             ))}
           </div>
