@@ -3,7 +3,7 @@
   {
    "src": "ui.jsx",
    "out": "ui.js",
-   "h": "ae5011cc07"
+   "h": "2ab2581d9d"
   },
   {
    "src": "sa-combo.jsx",
@@ -48,7 +48,7 @@
   {
    "src": "dashboard.jsx",
    "out": "dashboard.js",
-   "h": "c912ffe1ac"
+   "h": "bff139414e"
   },
   {
    "src": "sections.jsx",
@@ -93,7 +93,7 @@
   {
    "src": "main.jsx",
    "out": "main.js",
-   "h": "f273e62ca2"
+   "h": "1b8d291e3c"
   }
  ]
 }

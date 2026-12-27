@@ -21,7 +21,7 @@
       return menuCompartidoP;
     }
 
-    function Dashboard({ owner, lang, setLang, currency, setCurrency, onLogout, onUpdateOwner }) {
+    function Dashboard({ copia, owner, lang, setLang, currency, setCurrency, onLogout, onUpdateOwner }) {
       const isAdmin = !!owner.isAdmin;
       const isContador = !!owner.isContador;
       const allOwnerProps = SpacioData.ownerProps(owner);
@@ -200,8 +200,8 @@
             onLogout={onLogout} t={t} notiTotal={notis.length} onNotiOpen={() => setNotiOpen(true)}
             isAdmin={isAdmin} isContador={isContador} onAccount={() => switchTab("account")} onSetup={() => switchTab("setup")} onAdvanced={() => switchTab("advanced")} advActive={tab === "advanced"} />
 
-          {window.NotiCenter && <NotiCenter open={notiOpen} onClose={() => setNotiOpen(false)} notis={notis} onDismiss={dismissNoti} onSnooze={snoozeNoti} />}
-          {window.NotiPush && <NotiPush notis={notis} storeKey="sam:notiSeen" onOpen={() => setNotiOpen(true)} />}
+          {!copia && window.NotiCenter && <NotiCenter open={notiOpen} onClose={() => setNotiOpen(false)} notis={notis} onDismiss={dismissNoti} onSnooze={snoozeNoti} />}
+          {!copia && window.NotiPush && <NotiPush notis={notis} storeKey="sam:notiSeen" onOpen={() => setNotiOpen(true)} />}
 
           <div className="sa-tabs-bar">
             {/* la píldora viaja (hub ds/movimiento.md, regla 5): el subrayado se desliza a la pestaña nueva */}
@@ -405,12 +405,28 @@
          El inicio de sesión recordado lo hace el propio login con la sesión firmada (SASesion).
          Editado en GitHub, no en Claude Design. */
       const cargado = React.useRef(false);
+      const [copia, setCopia] = useState(null);
+      const conCopia = React.useRef(false); conCopia.current = !!copia;
       const loadData = React.useCallback(() => {
         try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
         if (!(window.SASesion && window.SASesion.leer())) { setState("ready"); return; }
         setState("loading");
-        SpacioLoad().then(() => { cargado.current = true; setState("ready"); })
+        /* La copia de la última vez (SpacioCopia, sheets.js): el socio ve su Resumen de una vez, sin poder tocarlo, hasta que
+           llega la hoja. Con otra pestaña pedida en la dirección, el esqueleto de siempre. */
+        const tab = new URLSearchParams(location.search).get("tab");
+        if (window.SpacioCopia && (!tab || tab === "dashboard")) SpacioCopia.montar().then((c) => { if (c && !cargado.current) setCopia(c); });
+        SpacioLoad().then(() => {
+          cargado.current = true;
+          const p = conCopia.current && window.SASesion.perfilRapido();
+          if (p && p.apps && p.apps.mi) { setOwner(SpacioData.fromProfile(p)); window.SASesion.confirmar("mi", () => location.reload()); }   // lo mismo que hace Login con sesión
+          setState("ready");
+        })
           .catch((e) => {
+            if (window.SpacioCopia) {
+              SpacioCopia.quitar();
+              if (/unauthorized|session|clave/i.test(String((e && (e.message || e.error || e)) || "")) || !(window.SASesion && window.SASesion.leer())) SpacioCopia.limpiar("");   // sin acceso, tampoco queda guardada
+            }
+            setCopia(null);
             console.error("Sheet load failed", e);
             /* Sesión vencida o inválida (sa-sesion ya la borró): se muestra el inicio de sesión en vez del error. */
             if (!(window.SASesion && window.SASesion.leer())) { setState("ready"); return; }
@@ -424,9 +440,18 @@
       };
       useEffect(() => { loadData(); }, [loadData]);
 
+      if (state === "loading" && copia) return (
+        <div className="sa-copia sa-sin-entrada">
+          <div inert="" aria-busy="true" style={{ pointerEvents: "none" }}>
+            <Dashboard key="copia" copia owner={copia.owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={() => {}} />
+          </div>
+          <div className="sa-copia-aviso" role="status"><i />{(new Date(copia.at).toDateString() === new Date().toDateString() ? (lang === "en" ? "As of " : "Así estaba a las ") : (lang === "en" ? "As of yesterday, " : "Así estaba ayer a las ")) + new Date(copia.at).toLocaleTimeString(lang === "en" ? "en-US" : "es-GT", { hour: "numeric", minute: "2-digit" }) + (lang === "en" ? " · updating…" : " · actualizando…")}</div>
+        </div>
+      );
       if (state !== "ready") return <Splash state={state} onRetry={loadData} lang={lang} />;
       if (!owner) return <Login lang={lang} setLang={setLang} onLogin={entrar} />;
-      return <Dashboard key={owner.code} owner={owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={() => { try { window.SASesion && window.SASesion.borrar(); } catch (e) {} setOwner(null); location.reload(); }} onUpdateOwner={setOwnerState} />;
+      const tablero = <Dashboard key={owner.code} owner={owner} lang={lang} setLang={setLang} currency={currency} setCurrency={setCurrency} onLogout={() => { try { window.SASesion && window.SASesion.borrar(); } catch (e) {} setOwner(null); location.reload(); }} onUpdateOwner={setOwnerState} />;
+      return copia ? <div className="sa-sin-entrada">{tablero}</div> : tablero;   // venía de la copia: no se repite la entrada
     }
 
     // Si algo rompe la página en silencio (iPad), lo mostramos abajo en vez de dejarla en blanco.
