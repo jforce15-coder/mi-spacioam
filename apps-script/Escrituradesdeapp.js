@@ -88,7 +88,9 @@ function doPostReal_(e) {
     /* Lo que Contabilidad y Pedidos Ya leen de otras hojas (otrashojas.js): solo quien ve esas pantallas. */
     if (body.action === "otraHoja") return sa_json(otraHojaOp_(body, __ses));
     if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
-    if (body.action === "verArchivoGasto") return sa_json(sa_verGastoOp_(body, __ses));   // el archivo de un gasto (archivosocio.js)
+    /* Los archivos privados de Contabilidad (archivosocio.js): verlos con su sesión y quitar el enlace a los de antes. */
+    if (body.action === "verArchivoConta") return sa_json(sa_verPrivadoOp_(body, __ses));
+    if (body.action === "cerrarEnlacesConta") return sa_json(sa_cerrarEnlacesOp_(body, __ses));
     if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
     var llaveRobot = PropertiesService.getScriptProperties().getProperty("MI_ADMIN_TOKEN");
@@ -827,8 +829,8 @@ function sa_uploadFile(ss, body) {
   } else if (!account) { return { ok: false, error: "account requerida" }; }
 
   // carpetas
-  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : SA_DRIVE_SUPPORT;
-  var kindFolder = kind === "opex" ? sa_carpetaGastos_() : sa_getFolder(sa_rootFolder(), folderName);   // los de gastos, en su propia carpeta privada (archivosocio.js)
+  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "contrato" ? "Contratos" : SA_DRIVE_SUPPORT;
+  var privado = SA_PRIVADOS_.hasOwnProperty(kind), kindFolder = privado ? sa_carpetaPrivada_(kind) : sa_getFolder(sa_rootFolder(), folderName);   // los de Contabilidad, en su propia carpeta privada (archivosocio.js)
   var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : kind === "opex" ? mes : (scope === "owner" ? ("Socio - " + owner) : prop);
   var sub = sa_getFolder(kindFolder, sa_safeName(subName));
 
@@ -844,7 +846,7 @@ function sa_uploadFile(ss, body) {
     for (var ya = sub.getFilesByName(fileName); ya.hasNext();) {
       var previo = ya.next(); if (previo.isTrashed()) continue;
       if (!sa_soloNuestro_(previo)) return { ok: false, error: "el archivo no quedó privado" };
-      if (!sa_gastoEnRegistro_(ss, previo.getUrl()).length) sa_registerFile(ss, { tipo: kind, scope: scope, owner: "", property_name: "", mes: mes, archivo: fileName, url: previo.getUrl(), orderId: "", account: "" }, true);
+      if (!sa_enRegistro_(ss, previo.getUrl(), kind).length) sa_registerFile(ss, { tipo: kind, scope: scope, owner: "", property_name: "", mes: mes, archivo: fileName, url: previo.getUrl(), orderId: "", account: "" }, true);
       return { ok: true, url: previo.getUrl(), fileName: fileName, folder: sub.getName() };
     }
   } else if (body.multiple) {
@@ -859,7 +861,7 @@ function sa_uploadFile(ss, body) {
   }
   var blob = Utilities.newBlob(bytes, body.mimeType || "application/octet-stream", fileName);
   var file = sub.createFile(blob);
-  if (kind === "opex") {   // el de un gasto es privado (verArchivoGasto en archivosocio.js)
+  if (privado) {   // se ve desde Mi con la sesión (verArchivoConta en archivosocio.js)
     if (!sa_soloNuestro_(file)) { file.setTrashed(true); return { ok: false, error: "el archivo no quedó privado" }; }
   } else try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
   var url = file.getUrl();

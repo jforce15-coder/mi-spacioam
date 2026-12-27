@@ -89,21 +89,22 @@ function ContaUpload({ ym, onSaved, lang, t }) {
   const saveAll = async () => {
     const ready = previews.filter(p => p.accId && p.rows.length);
     if (!ready.length) { setMsg(tr("Asigna una cuenta a cada estado antes de guardar.", "Assign an account to each statement first.")); return; }
-    setBusy(true); let sinLlegar = 0;
+    setBusy(true); let sinLlegar = 0, sinPdf = 0;
     for (const p of ready) {
       const stmt = { ym: p.ym || ym, accId: p.accId, currency: p.currency, rows: p.rows, totals: p.totals, pdf: { name: p.file.name, url: "" } };
       // subir el PDF original a Drive (best-effort)
       try {
         if (window.SpacioFiles && window.SpacioFiles.upload) {
           const up = await window.SpacioFiles.upload({ kind: "estado-cuenta", scope: "conta", property_name: "", ym: stmt.ym, account: p.accId, file: p.file, multiple: true });
-          if (up && up.url) stmt.pdf.url = up.url;
+          if (up && up.url) stmt.pdf.url = up.url; else sinPdf++;
         }
-      } catch (e) {}
+      } catch (e) { sinPdf++; }
       if (!(await window.SpacioContaStore.saveStatement(stmt, true))) sinLlegar++;
     }
     setBusy(false); setPreviews([]);
     setMsg(sinLlegar
       ? tr(sinLlegar + " de " + ready.length + " estado(s) no llegaron a la hoja. Mira el aviso de arriba.", sinLlegar + " of " + ready.length + " statement(s) didn't reach the sheet. See the notice above.")
+      : sinPdf ? tr("Guardado y clasificado, pero " + sinPdf + " PDF original(es) no se guardaron. Vuelve a subir ese estado para guardarlo.", "Saved and classified, but " + sinPdf + " original PDF(s) weren't stored. Upload that statement again to store it.")
       : tr(ready.length + " estado(s) guardado(s) y clasificado(s).", ready.length + " statement(s) saved and classified."));
     onSaved && onSaved();
   };
@@ -211,7 +212,9 @@ function ContaLedger({ statements, isAdmin, q, status, lang, onEditTag, onDelete
                 {pend > 0 && <span style={{ fontFamily: "var(--sans)", fontSize: 11, color: "var(--attention-text)", letterSpacing: "0.04em", display: "inline-flex", alignItems: "center", gap: 5 }}><Icon name="alert" size={13} stroke="var(--peach)" />{pend} {tr("pendientes", "pending")}</span>}
                 <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em" }}>{tr("Debe", "Debit")} <strong style={{ color: "var(--ink)" }}>{contaMoney(td, s.currency)}</strong></span>
                 <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em" }}>{tr("Haber", "Credit")} <strong style={{ color: "var(--ink)" }}>{contaMoney(tc, s.currency)}</strong></span>
-                {pdfRec && pdfRec.url && <a className="sa-file-btn ghost" href={pdfRec.url} target="_blank" rel="noopener noreferrer" title={contaPermisoDrive(tr)} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</a>}
+                {pdfRec && pdfRec.url && (pdfRec.fromDrive
+                  ? <a className="sa-file-btn ghost" href={pdfRec.url} target="_blank" rel="noopener noreferrer" title={contaPermisoDrive(tr)} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</a>
+                  : <ContaVerPdf url={pdfRec.url} tr={tr} />)}
                 {isAdmin && <button onClick={async () => { if (await window.saConfirm(tr("¿Quitar el estado de ", "Remove the ") + (acc.name || s.accId) + tr(" de este mes? Esto borra sus movimientos clasificados.", " statement for this month? This deletes its classified lines."))) onDeleteStatement(s.accId); }}
                   title={tr("Quitar este estado", "Remove this statement")} style={{ border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 9, padding: "7px 9px", color: "var(--fg-muted)", display: "inline-flex" }}>
                   <Icon name="trash" size={14} stroke="currentColor" />
@@ -267,6 +270,17 @@ function ContaLedger({ statements, isAdmin, q, status, lang, onEditTag, onDelete
     try { if (window.SpacioContaPdfs) return window.SpacioContaPdfs.get(s.ym, s.accId); } catch (e) {}
     return null;
   }
+}
+
+// El PDF de un estado de cuenta es privado: se abre con la sesión. Si no se pudo, lo dice ahí mismo.
+function ContaVerPdf({ url, tr }) {
+  const [st, setSt] = React.useState("");
+  return (
+    <React.Fragment>
+      <button type="button" className="sa-file-btn ghost" disabled={st === "va"} onClick={async () => { setSt("va"); setSt((await window.SpacioFiles.abrirPrivado(url)) ? "" : "no"); }} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />{st === "va" ? tr("Abriendo…", "Opening…") : "PDF"}</button>
+      {st === "no" && <span role="alert" style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--attention-text)" }}>{tr("No pudimos abrirlo. Intenta otra vez.", "We couldn't open it. Try again.")}</span>}
+    </React.Fragment>
+  );
 }
 
 // ---------- sección principal ----------

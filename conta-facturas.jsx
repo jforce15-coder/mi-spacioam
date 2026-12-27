@@ -1010,6 +1010,7 @@ function ContaLongTermSection({ lang }) {
   const [msg, setMsg] = cfUseState("");
   const [drag, setDrag] = cfUseState(false);
   const [zoom, setZoom] = cfUseState(null);
+  const [noAbre, setNoAbre] = cfUseState("");
   const propOptions = cfUseMemo(() => cfPropOptions(), []);
   cfUseEffect(() => { try { localStorage.setItem(LT_DRAFT_KEY, JSON.stringify(deps.map(d => Object.assign({}, d, { url: "" })))); } catch (e) { try { localStorage.setItem(LT_DRAFT_KEY, JSON.stringify(deps.map(d => Object.assign({}, d, { url: "", thumb: "" })))); } catch (e2) {} } }, [deps]);
 
@@ -1053,11 +1054,11 @@ function ContaLongTermSection({ lang }) {
   const save = async () => {
     if (!ready.length) return;
     setBusy("save"); setMsg("");
-    const rows = []; let up = 0, noFile = 0;
+    const rows = []; let up = 0, noFile = 0, noSube = 0;
     for (const d of ready) {
       let url = "", archivo = "";
       const f = files.current[d.id];
-      if (f) { const r = await window.SaRows.uploadToDrive("longterm", f, { property_name: d.property_name, mes: String(d.fecha).slice(0, 7) }); if (r && r.ok) { url = r.url; archivo = r.fileName; up++; } }
+      if (f) { const r = await window.SaRows.uploadToDrive("longterm", f, { property_name: d.property_name, mes: String(d.fecha).slice(0, 7) }); if (r && r.ok) { url = r.url; archivo = r.fileName; up++; } else noSube++; }
       else noFile++;
       ltRemember(d);
       rows.push({ id: d.id, sig: d.sig, fecha: d.fecha, mes: String(d.fecha).slice(0, 7), property_name: d.property_name, monto: +String(d.monto).replace(/[^0-9.]/g, "") || 0, moneda: d.moneda, cuenta: d.cuenta, depositante: d.depositante, comentario: d.comentario, url, archivo });
@@ -1065,7 +1066,7 @@ function ContaLongTermSection({ lang }) {
     const res = await window.SaRows.upsert("Long term", rows);
     setDeps(ds => ds.filter(d => ready.indexOf(d) < 0));
     ready.forEach(d => { delete files.current[d.id]; });
-    setMsg(res.ok ? tr("Listo · " + rows.length + " depósito(s) guardados" + (up ? ", " + up + " comprobante(s) en Drive" : "") + "." + (noFile ? " " + noFile + " sin archivo (se recargó la página antes de guardar)." : "") + (res.local ? " Solo en este navegador: conecta la escritura en Setup." : ""), "Done · " + rows.length + " saved.") : tr("No se pudo escribir en la hoja: " + (res.error || "sin conexión") + ".", "Could not write."));
+    setMsg(res.ok ? tr("Listo · " + rows.length + " depósito(s) guardados" + (up ? ", " + up + " comprobante(s) en Drive" : "") + "." + (noFile ? " " + noFile + " sin archivo (se recargó la página antes de guardar)." : "") + (noSube ? " " + noSube + " comprobante(s) no se guardaron: elimina ese depósito y súbelo otra vez." : "") + (res.local ? " Solo en este navegador: conecta la escritura en Setup." : ""), "Done · " + rows.length + " saved." + (noSube ? " " + noSube + " receipt(s) weren't stored: delete that deposit and upload it again." : "")) : tr("No se pudo escribir en la hoja: " + (res.error || "sin conexión") + ".", "Could not write."));
     setBusy("");
   };
 
@@ -1132,10 +1133,10 @@ function ContaLongTermSection({ lang }) {
               <div className="lt-line" key={r.id}>
                 <span style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.property_name}</span>
                 <span className="m">{cfDay(r.fecha)}</span>
-                <span className="m">{[r.depositante, r.comentario].filter(Boolean).join(" · ") || (r.cuenta ? tr("Cuenta ", "Account ") + r.cuenta : "")}</span>
+                <span className="m">{noAbre === r.id ? <span role="alert" style={{ color: "var(--attention-text)" }}>{tr("No pudimos abrirlo. Intenta otra vez.", "We couldn't open it. Try again.")}</span> : [r.depositante, r.comentario].filter(Boolean).join(" · ") || (r.cuenta ? tr("Cuenta ", "Account ") + r.cuenta : "")}</span>
                 <span className="n">{cfMoney(r.monto, r.moneda)}</span>
                 <span className="lt-act">
-                  {r.url && <a className="cf-eye" href={r.url} target="_blank" rel="noreferrer" title={tr("Ver comprobante", "View receipt")}><Icon name="eye" size={15} stroke="currentColor" /></a>}
+                  {r.url && <button type="button" className="cf-eye" title={tr("Ver comprobante", "View receipt")} aria-label={tr("Ver comprobante", "View receipt")} onClick={async () => { setNoAbre(""); if (!(await window.SpacioFiles.abrirPrivado(r.url))) setNoAbre(r.id); }}><Icon name="eye" size={15} stroke="currentColor" /></button>}
                   <button className="cf-eye" title={tr("Eliminar", "Delete")} onClick={async () => { if (await window.saConfirm(tr("¿Eliminar este depósito?", "Delete this deposit?"))) window.SaRows.remove("Long term", [r.id]); }}><Icon name="trash" size={14} stroke="currentColor" /></button>
                 </span>
               </div>

@@ -63,17 +63,8 @@
   }
   // gastos quitados cuyo archivo Drive no dejó mover a la papelera: cuántos esperan otro intento
   function sinPapelera() { return readLocal().filter(r => r && r.deleted && r.pend && r.papelera).length; }
-  /* El archivo de un gasto es privado: se pide con la sesión (acción verArchivoGasto) y se abre en otra pestaña. Responde si se pudo. */
-  async function abrir(r) {
-    const w = window.open("", "_blank");
-    try {
-      const x = await window.SpacioWrite.post("verArchivoGasto", { url: r.fileUrl });
-      if (!x || !x.ok || !x.b64) throw new Error("sin archivo");
-      const href = URL.createObjectURL(new Blob([Uint8Array.from(atob(x.b64), c => c.charCodeAt(0))], { type: x.mime }));
-      if (w && !w.closed) w.location.href = href; else window.open(href, "_blank");
-      return true;
-    } catch (e) { if (w) w.close(); return false; }
-  }
+  // el archivo de un gasto es privado: se abre con la sesión (files.js)
+  function abrir(r) { return window.SpacioFiles.abrirPrivado(r.fileUrl); }
   // llegó a la hoja: deja de estar pendiente. quitado: si lo que llegó fue quitarlo (la respuesta de agregarlo puede llegar después)
   function guardado(id, quitado) { writeLocal(readLocal().map(l => { if (l.id === id && !!l.deleted === !!quitado) l.pend = false; return l; })); }
   function backendRemove(id, url) {
