@@ -13,11 +13,12 @@ function miLibro_() { return SpreadsheetApp.getActiveSpreadsheet() || Spreadshee
 
 // 2) AUTORIZACIÓN (fase 3, oct 2026): ya no hay llaves ni contraseñas en el código.
 //    · Administrador = sesión firmada del login unificado con rol admin_principal en Mi.
-//    · Escribir en Contabilidad (writeConta) = solo el administrador, como en la pantalla (el contador la ve, no la edita).
-//    · Subir archivos / facturas = sesión firmada de cualquier usuario con acceso a Mi.
+//    · Escribir en Contabilidad (writeConta) y vincular facturas a gastos (linkFacturas) = solo el administrador, como en
+//      la pantalla (el contador la ve, no la edita).
+//    · Subir archivos = el administrador; un socio, las facturas de sus propiedades (archivosocio.js).
 //    · Robots o integraciones: llave opcional en la propiedad del script MI_ADMIN_TOKEN (no en el código).
 //    Las llaves antiguas (SpacioAM2026!, token de subida y la contraseña de meses cerrados) dejan de valer.
-var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true, linkFacturas: true };
+var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true };
 // Lecturas que puede pedir cualquier usuario con acceso a Mi (socio, contador o administrador).
 var SA_USER_READ = {};   // ninguna: la hoja se lee por leerHojas, que da a cada quien lo suyo
 
@@ -129,7 +130,7 @@ function doPostReal_(e) {
         case "deleteDeposito": out = sa_deleteDeposito(ss, body);break;
         case "updateMoneda":  out = sa_updateMoneda(ss, body);  break;
         case "recalcMonth":   out = sa_recalcMonth(ss, body);   break;
-        case "uploadFile":    out = sa_uploadFile(ss, body);     break;
+        case "uploadFile":    out = sa_subirOp_(ss, body, esAdmin ? null : __ses); break;
         case "writeConta":    out = sa_writeConta(ss, body);     break;
         case "writeContaOpex": out = sa_writeContaOpex(ss, body); break;
         case "deleteContaOpex": out = sa_deleteContaOpex(ss, body); break;
@@ -270,6 +271,9 @@ function sa_json(obj) {
 // llamada por fila (setValues sobre el tramo tocado) en vez de un setValue por
 // celda. 20 conciliaciones × 4 celdas pasaban de ~80 llamadas (20-40 s, y el
 // navegador se rendía) a ~20 llamadas (< 3 s).
+/* Un texto entra a la hoja como texto: con el apóstrofo delante, Google no lo toma como fórmula, y al leerlo no aparece.
+   Números, fechas y sí/no pasan igual, y un número negativo que llega escrito («-5», «-12%») sigue siendo número. */
+function sa_celda_(v) { return typeof v === "string" && /^\s*[=+\-@']/.test(v) && !/^\s*-\d[\d.,]*%?\s*$/.test(v) ? "'" + v : v; }
 function sa_batch_(sh, data) {
   var rows = {};
   return {
@@ -278,7 +282,7 @@ function sa_batch_(sh, data) {
       var n = 0;
       Object.keys(rows).forEach(function (rk) {
         var cols = Object.keys(rows[rk]).map(Number), lo = Math.min.apply(null, cols), hi = Math.max.apply(null, cols), r = +rk;
-        sh.getRange(r, lo + 1, 1, hi - lo + 1).setValues([data[r - 1].slice(lo, hi + 1)]); n++;
+        sh.getRange(r, lo + 1, 1, hi - lo + 1).setValues([data[r - 1].slice(lo, hi + 1).map(sa_celda_)]); n++;
       });
       return n;
     }
@@ -343,7 +347,7 @@ function sa_saveSetupRaw(ss, body) {
         if (key === "property_id") continue;
         if (map[key] == null) continue;
         if (sa_esColClave_(key)) continue;   // las contraseñas no se escriben en SETUP (viven en el login unificado)
-        sh.getRange(r + 1, map[key] + 1).setValue(values[key]);
+        sh.getRange(r + 1, map[key] + 1).setValue(sa_celda_(values[key]));
         n++;
       }
       return { ok: true, updated: pid, cols: n };
@@ -918,8 +922,8 @@ function sa_registerFile(ss, rec, multiple) {
     for (var r = 1; r < data.length; r++) {
       var k = keyOf(data[r][map["tipo"]], data[r][map["scope"]], data[r][map["owner"]], data[r][map["property_name"]], data[r][map["mes"]]);
       if (k === want) {
-        sh.getRange(r + 1, map["archivo"] + 1).setValue(rec.archivo);
-        sh.getRange(r + 1, map["url"] + 1).setValue(rec.url);
+        sh.getRange(r + 1, map["archivo"] + 1).setValue(sa_celda_(rec.archivo));
+        sh.getRange(r + 1, map["url"] + 1).setValue(sa_celda_(rec.url));
         sh.getRange(r + 1, map["cargado"] + 1).setValue(now);
         return;
       }
@@ -932,7 +936,7 @@ function sa_registerFile(ss, rec, multiple) {
   put("archivo", rec.archivo); put("url", rec.url); put("cargado", now);
   put("orderId", rec.orderId || "");
   put("account", rec.account || "");
-  sh.appendRow(arr);
+  sh.appendRow(arr.map(sa_celda_));
 }
 
 // ============================================================
@@ -1022,6 +1026,7 @@ function sa_writeContaOpex(ss, body) {
   set("id", id); set("kind", body.kind || "opex"); set("mes", body.ym || ""); set("concepto", body.concepto || "");
   set("categoria", body.categoria || ""); set("monto", body.monto || 0); set("moneda", body.moneda || "GTQ");
   set("url", body.url || ""); set("archivo", body.archivo || ""); set("savedAt", new Date());
+  arr = arr.map(sa_celda_);
   if (rowIdx > 0) sh.getRange(rowIdx, 1, 1, width).setValues([arr]);
   else sh.getRange(sh.getLastRow() + 1, 1, 1, width).setValues([arr]);
   return { ok: true, id: id };

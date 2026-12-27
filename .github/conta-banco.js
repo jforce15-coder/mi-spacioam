@@ -198,7 +198,7 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     ok(['conta', 'socio', 'otra', ''].every(x => W({ session: x }).ok === false) && !W({ robot: 'llave-robot' }).ok && n() === 0, 'writeConta: el contador y un socio no; el robot del Hub tampoco, igual que antes');
     ok(W({ session: 'juan' }).ok && n() === 1, 'writeConta: el administrador principal sí');
     q.props.MI_ADMIN_TOKEN = 'llave-mi'; ok(W({ token: 'llave-mi', account: 'op-usd' }).ok && n() === 2 && !W({ token: 'otra' }).ok && q.api({ action: 'contaAgregar', token: 'llave-mi', ym: '2026-05', account: 'op-gtq', rows: MAYO }).ok, 'la llave MI_ADMIN_TOKEN sigue sirviendo en writeConta y en contaAgregar');
-    ok(['ping', 'uploadFile', 'linkFacturas', 'ocrFactura'].every(x => q.ctx.SA_UPLOAD_ACTIONS[x]), 'subir archivos y facturas sigue igual para los usuarios de Mi');
+    igual(Object.keys(q.ctx.SA_UPLOAD_ACTIONS).sort(), ['ocrFactura', 'ping', 'uploadFile']) ? ok(true, 'fuera del administrador, solo subir archivos y leer su mes; vincular facturas y Contabilidad no están en esa lista') : ok(false, 'SA_UPLOAD_ACTIONS cambió: ' + Object.keys(q.ctx.SA_UPLOAD_ACTIONS));
     const jsx = leer('conta.jsx'); ok(/\{isAdmin && <ContaUpload /.test(jsx) && /isAdmin\s*\?\s*<TagPicker /.test(jsx) && /\{isAdmin && <button onClick=\{async \(\) => \{ if \(await window\.saConfirm\(tr\("¿Quitar el estado/.test(jsx), 'en la pantalla también: subir, clasificar y quitar son solo del administrador'); }
 
   /* ── 6 ── Ir y volver: lo último guardado manda sobre el mes del banco */
