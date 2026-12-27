@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Los contratos de Docs se piden por POST, con la sesión (dobles)
+        run: node .github/contratos-docs.js .
+
       - name: Mi abre sin librerías pesadas y cada uso las pide
         run: node .github/carga-perezosa.js .
 
