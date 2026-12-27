@@ -733,6 +733,7 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const [avatar, setAvatar] = useState(owner.avatar || "");
   const photoRef = useRef(null);
   const enviando = useRef(false);
+  const correoListo = useRef("");   // el correo que el login ya aceptó: si falla lo que sigue, no se le pide otra vez
   const props = SpacioData.ownerProps(owner);
   const initials = (owner.name || "").split(" ").map(w => w[0]).slice(0, 2).join("");
 
@@ -773,7 +774,7 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
     if (pass && pass.length < 8) { setErr(t("acc_pass_short")); return; }
     /* El correo es del login: si dice que no, se dice aquí y no se guarda nada. */
     const cambiaCorreo = !!owner.email && patch.email.toLowerCase() !== owner.email.trim().toLowerCase();
-    if (cambiaCorreo) {
+    if (cambiaCorreo && correoListo.current !== patch.email.toLowerCase()) {
       let r = null;
       enviando.current = true;
       try { r = await window.SAAuth.setEmail(owner.email, patch.email); } catch (e) {}
@@ -781,6 +782,22 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
       if (!(r && r.ok)) {
         setErr(r && r.error === "forbidden" ? (lang === "es" ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
           : (lang === "es" ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again."));
+        return;
+      }
+      correoListo.current = patch.email.toLowerCase();
+    }
+    /* Nombre y correos secundarios: «guardado» sale solo si el servidor los guardó; si no, tampoco quedan en este navegador. */
+    const nombreAntes = [owner.primerNombre != null ? owner.primerNombre : base.pn, owner.segundoNombre != null ? owner.segundoNombre : base.sn,
+      owner.primerApellido != null ? owner.primerApellido : base.pa, owner.segundoApellido != null ? owner.segundoApellido : base.sa].map(s => (s || "").trim()).filter(Boolean).join(" ");
+    if (cambiaCorreo || fullName !== nombreAntes || patch.secondaryEmail !== normEmails(owner.secondaryEmail)) {
+      let r = null;
+      enviando.current = true;
+      try { r = await SpacioWrite.post("saveProfile", { codes: owner.codes || [owner.code], email: patch.email, secondary: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido }); } catch (e) {}
+      enviando.current = false;
+      if (!(r && r.ok && r.rowsUpdated !== 0)) {
+        const es = lang === "es";
+        setErr((cambiaCorreo ? (es ? "Tu correo de acceso ya cambió, pero lo demás no se guardó. " : "Your sign-in email changed, but the rest wasn't saved. ") : (es ? "No se guardó. " : "Not saved. "))
+          + (r && r.unauthorized ? (es ? "El nombre y los correos los cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the name and emails. Please ask Spacio AM.") : (es ? "Intenta de nuevo en un momento." : "Try again in a moment.")));
         return;
       }
     }
@@ -800,10 +817,6 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
     SpacioProfile.set(owner.code, patch);
     if (!pass) { setSaved(true); setTimeout(() => setSaved(false), 2600); }   // con contraseña, «guardado» sale cuando el login la acepta
     onUpdate && onUpdate(Object.assign({}, owner, { email: patch.email, secondaryEmail: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido }));
-    if (SpacioWrite.enabled()) {
-      SpacioWrite.post("saveProfile", { codes: owner.codes || [owner.code], email: patch.email, secondary: patch.secondaryEmail, name: fullName, primerNombre: patch.primerNombre, segundoNombre: patch.segundoNombre, primerApellido: patch.primerApellido, segundoApellido: patch.segundoApellido })
-        .then(r => { if (!r.ok && !r.offline) console.warn("saveProfile", r); });
-    }
   };
   const reset = () => {
     SpacioProfile.reset(owner.code);
