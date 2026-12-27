@@ -88,7 +88,7 @@ function doPostReal_(e) {
     /* Lo que Contabilidad y Pedidos Ya leen de otras hojas (otrashojas.js): solo quien ve esas pantallas. */
     if (body.action === "otraHoja") return sa_json(otraHojaOp_(body, __ses));
     if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
-    /* Los archivos privados de Contabilidad (archivosocio.js): verlos con su sesión y quitar el enlace a los de antes. */
+    /* Los archivos (archivosocio.js): abrirlos con su sesión, cada quien los suyos, y quitar el enlace a los de Contabilidad de antes. */
     if (body.action === "verArchivoConta") return sa_json(sa_verPrivadoOp_(body, __ses));
     if (body.action === "cerrarEnlacesConta") return sa_json(sa_cerrarEnlacesOp_(body, __ses));
     if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));

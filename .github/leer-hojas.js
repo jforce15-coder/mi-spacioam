@@ -43,12 +43,16 @@ const HOJA = () => ({
     ['factura', 'property', '', 'Z4 - Rue - 301', '2025-10', 'f1.pdf', 'https://drive.prueba/1', ''],
     ['deposito', 'owner', 'Socio_002', '', '2025-10', 'd2.pdf', 'https://drive.prueba/2', ''],
     ['deposito', 'owner', 'Socio_001', '', '2025-10', 'd1.pdf', 'https://drive.prueba/3', ''],
-    ['estado-cuenta', 'property', '', '', '2025-10', 'e.pdf', 'https://drive.prueba/4', 'op-gtq']],
+    ['estado-cuenta', 'property', '', '', '2025-10', 'e.pdf', 'https://drive.prueba/4', 'op-gtq'],
+    ['longterm', 'property', '', 'Z4 - Rue - 301', '2025-10', 'lt.pdf', 'https://drive.prueba/lt', ''], [' LongTerm ', 'owner', 'Socio_001', '', '2025-10', 'lt2.pdf', 'https://drive.prueba/lt2', ''],
+    ['opex', 'property', '', 'Z4 - Rue - 301', '2025-10', 'gasto.pdf', 'https://drive.prueba/g', '']],
   'Gastos operativos': [['id', 'kind', 'mes', 'concepto', 'monto'], ['g1', 'opex', '2025-10', 'Oficina', '500']],
   'Depositos cargados': [['Fecha', 'monto', 'property_name'], ['2025-10-15', '950', 'Z4 - Rue - 301'], ['2025-10-15', '1300', 'Z13 - Narama - 633']],
   Contabilidad: [['ym', 'account', 'desc', 'debe'], ['2025-10', 'op-gtq', 'Pago', '100']],
   Facturas: [['id', 'tipo', 'property_name', 'total'], ['F1', 'recibida', 'Z4 - Rue - 301', '10'], ['F2', 'recibida', 'Z10 - Ignacio - 506', '20']],
   Contratos: [['id', 'property_name', 'url'], ['C1', 'Z13 - Narama - 633', 'https://drive.prueba/c']],
+  'Long term': [['id', 'fecha', 'mes', 'property_name', 'monto', 'moneda', 'cuenta', 'depositante', 'comentario', 'url'],
+    ['L1', '2025-10-03', '2025-10', 'Z4 - Rue - 301', '4321', 'GTQ', '0001', 'Depositante Inventado', 'nota interna', 'https://drive.prueba/lt']],
   Bitacora: [['quien', 'que'], ['x', 'y']]
 });
 const csv = filas => filas.map(f => f.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
@@ -92,7 +96,7 @@ function caja(o) {
       }) }
   };
   vm.createContext(ctx);
-  ['Escrituradesdeapp.js', 'PLANTILLA-CORREOS.js', 'sesion.js', 'cupo.js', 'enlaces.js', 'fichasocio.js', 'leerhojas.js']
+  ['Escrituradesdeapp.js', 'PLANTILLA-CORREOS.js', 'sesion.js', 'cupo.js', 'enlaces.js', 'fichasocio.js', 'leerhojas.js', 'archivosocio.js']
     .forEach(f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f }));
   vm.runInContext("SES_ROBOT_HASH_ = '" + crypto.createHash('sha256').update('llave-robot').digest('hex') + "';", ctx);
   const SES = {
@@ -138,6 +142,8 @@ const filasDe = (r, t) => (r.tabs[t] || []).slice(1);
   ok(filasDe(a, 'insumos & gastos').length === 2, 'sus gastos, también los escritos distinto («Z4-Rue-301», «Zona 4 - Rue - 301»)');
   ok(filasDe(a, 'Gastos operativos').length === 0 && filasDe(a, 'Contabilidad').length === 0 && a.tabs.Contabilidad.length === 1, 'Gastos operativos y Contabilidad: solo el encabezado');
   ok(filasDe(a, 'Archivos cargados').map(r => r[5]).join() === 'f1.pdf,d1.pdf', 'sus archivos (de la propiedad y de socio), sin los del otro ni los estados de cuenta');
+  ok(filasDe(a, 'Long term').length === 0 && !/Depositante Inventado|nota interna|4321|drive\.prueba\/(lt|g|4)/.test(txt), 'Long term y los archivos internos de Contabilidad no le llegan, aunque digan su propiedad o su cuenta');
+  ok(['juan', 'conta'].every(q => { const x = c.api({ session: q }); return filasDe(x, 'Long term').length === 1 && filasDe(x, 'Archivos cargados').length === 7; }), 'al administrador y al contador, sí');
   ok(filasDe(a, 'Depositos cargados').length === 1 && filasDe(a, 'Facturas').map(r => r[0]).join() === 'F1' && filasDe(a, 'Contratos').length === 0, 'sus depósitos, facturas y contratos');
   ok(a.extra.meses.length === 3 && a.extra.meses.indexOf('julio de 2025') >= 0, 'los meses del reporte llegan aparte (también julio, que es de otro socio)');
   ok(Math.abs(a.extra.tcMes['2025-9'] - 7.75) < 1e-9 && Math.abs(a.extra.tcMes['2025-8'] - 7.6) < 1e-9, 'el tipo de cambio promedio de cada mes (sin nombres de otras propiedades)');
@@ -166,6 +172,9 @@ function app(respuesta) {
   ok(antes.code === 'Socio_001' && ahora.code === 'Socio_001' && JSON.stringify(antes.props) === JSON.stringify(ahora.props), 'la app encuentra la misma cuenta y las mismas propiedades: ' + ahora.props.join());
   const pa = D1.ownerProps(antes)[0], pb = D2.ownerProps(ahora)[0], limpio = p => JSON.stringify(p, (k, v) => (k === 'raw' ? undefined : v));
   ok(limpio(pa) === limpio(pb), 'Rue 301 sale idéntica (meses, ocupación, depósito, reservas, gastos y tipo de cambio)');
+  { const cambia = vuelta => { const k = caja(); vuelta(k.datos['Long term']); return app((ac, p) => k.api(Object.assign({ session: 'a' }, p))).SpacioLoad(); };
+    const mas = await cambia(d => d.push(['L2', '2025-10-04', '2025-10', 'Z4 - Rue - 301', '9999', 'GTQ', '', '', '', ''])), nada = await cambia(d => d.splice(1)), de = D => limpio(D.ownerProps(D.fromProfile({ email: A, apps: { mi: 'socio' } }))[0]);
+    ok(de(mas) === limpio(pb) && de(nada) === limpio(pb) && de(D2) === limpio(pa), 'los totales del socio son los mismos con más, con menos o sin filas de Long term'); }
   ok(JSON.stringify(D1.monthKeys) === JSON.stringify(D2.monthKeys), 'el mismo eje de meses (' + D2.monthKeys.length + ')');
   ok(D2.owners.length === 1 && D2.propertyList.length === 1, 'y en su navegador ya no hay otras cuentas ni otras propiedades');
   const ayu = D2.fromProfile({ email: A2, apps: { mi: 'socio' } });
@@ -177,7 +186,7 @@ function app(respuesta) {
   const k = caja();
   k.api({ session: 'juan' }); const g1 = k.llamadas.gviz;
   k.api({ session: 'juan' });
-  ok(g1 === 9 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (9 pestañas por gviz la primera vez —SETUP y Contabilidad van directo y «Long term» no existe—, 0 la segunda)');
+  ok(g1 === 10 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (10 pestañas por gviz la primera vez —SETUP y Contabilidad van directo—, 0 la segunda)');
   k.api({ session: 'a' });
   ok(k.llamadas.gviz === g1, 'la lectura del socio también sale de la caché (se filtra después)');
   k.ctx.sa_hojasDirty_(); k.props.SA_HOJAS_STAMP += 'b';   // lo que hace doPost tras escribir (y que no choque con el mismo milisegundo)

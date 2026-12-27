@@ -448,10 +448,10 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
                       </button>
                     )}
                     {soportesFor(r).map((f, fi) => (
-                      <a key={fi} className="sa-exp-chip" href={f.url} target="_blank" rel="noopener noreferrer"
+                      <AbrirArchivo key={fi} className="sa-exp-chip" url={f.url} lang={lang}
                         style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: 10, border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 8, padding: "3px 8px", fontFamily: "var(--sans)", fontSize: 10, letterSpacing: "0.06em", color: "var(--fg-muted)", verticalAlign: "middle", textDecoration: "none" }}>
                         <Icon name="eye" size={12} stroke="currentColor" />{(lang === "es" ? "Factura" : "Invoice") + (soportesFor(r).length > 1 ? " " + (fi + 1) : "")}
-                      </a>
+                      </AbrirArchivo>
                     ))}
                     {isAdmin && window.SpacioFiles && soportesFor(r).length < 2 && (
                       <label className="sa-exp-chip" title={lang === "es" ? "Adjuntar factura (PDF o imagen) · máx. 2 por gasto" : "Attach invoice (PDF or image) · max 2 per expense"}
@@ -1634,7 +1634,7 @@ const LiquidationBlock = ({ pdata, fmt, t, lang, property, activeProps, owner, i
                     <small>{d.fecha ? depFecha(d.fecha, lang) : (d.archivo || "")}</small>
                   </span>
                   {d.url
-                    ? <a href={d.url} target="_blank" rel="noreferrer" download aria-label={t("liq_deposit_download") + " " + (i + 1)} title={t("liq_deposit_download")}><Icon name="download" size={15} stroke="var(--ink)" /></a>
+                    ? <AbrirArchivo url={d.url} lang={lang} chico aria-label={t("liq_deposit_download") + " " + (i + 1)} title={t("liq_deposit_download")}><Icon name="download" size={15} stroke="var(--ink)" /></AbrirArchivo>
                     : <small style={{ fontFamily: "var(--sans)", fontSize: 10.5, color: "var(--fg-muted)" }}>{lang === "es" ? "Sin archivo" : "No file"}</small>}
                 </div>
               ))}
@@ -1642,7 +1642,7 @@ const LiquidationBlock = ({ pdata, fmt, t, lang, property, activeProps, owner, i
           : depAll.length
           ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
               {depAll[0].url
-                ? <a className="sa-file-btn ghost" href={depAll[0].url} target="_blank" rel="noreferrer" download><Icon name="download" size={15} stroke="var(--ink)" />{t("liq_deposit_download")}</a>
+                ? <AbrirArchivo className="sa-file-btn ghost" url={depAll[0].url} lang={lang}><Icon name="download" size={15} stroke="var(--ink)" />{t("liq_deposit_download")}</AbrirArchivo>
                 : null}
             </div>
           : <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, letterSpacing: "0.03em", color: "var(--fg-muted)", maxWidth: 260, textAlign: "right" }}>{t("liq_deposit_none")}</span>}
@@ -1658,7 +1658,7 @@ const LiquidationBlock = ({ pdata, fmt, t, lang, property, activeProps, owner, i
             </span>
           </span>
           {retCov && retCov.url
-            ? <a className="sa-file-btn ghost" href={retCov.url} target="_blank" rel="noreferrer" download><Icon name="download" size={15} stroke="var(--ink)" />{lang === "es" ? "Descargar" : "Download"}</a>
+            ? <AbrirArchivo className="sa-file-btn ghost" url={retCov.url} lang={lang}><Icon name="download" size={15} stroke="var(--ink)" />{lang === "es" ? "Descargar" : "Download"}</AbrirArchivo>
             : <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, letterSpacing: "0.03em", color: "var(--fg-muted)", maxWidth: 280, textAlign: "right" }}>{lang === "es" ? "Aún no está cargada." : "Not uploaded yet."}</span>}
         </div>
       )}
@@ -1674,7 +1674,7 @@ const LiquidationBlock = ({ pdata, fmt, t, lang, property, activeProps, owner, i
           {invCov ? (
             <div className="sa-file-row">
               <span className="sa-file-ok"><Icon name="check" size={15} stroke="#5B8A6B" />{t("liq_invoice_uploaded")}</span>
-              {invCov.url && <a className="sa-file-btn ghost" href={invCov.url} target="_blank" rel="noreferrer" download><Icon name="download" size={15} stroke="var(--ink)" />{t("liq_invoice_download")}</a>}
+              {invCov.url && <AbrirArchivo className="sa-file-btn ghost" url={invCov.url} lang={lang}><Icon name="download" size={15} stroke="var(--ink)" />{t("liq_invoice_download")}</AbrirArchivo>}
               {canUpload && <FileUploadButton label={t("liq_invoice_replace")} onPick={doUpload} busy={busy === "inv"} />}
             </div>
           ) : (
@@ -2008,7 +2008,7 @@ function UploadedDepositsList({ lang, t, ym }) {
                         <span className="sa-uplist-meta">{monthLabel(r.ym)}{r.monto ? " · Q " + Number(r.monto).toLocaleString("en-US") : ""}{r.cuenta ? " · " + tr("cta. ", "acct. ") + r.cuenta : ""}</span>
                       </div>
                       {r.url
-                        ? <a className="sa-file-btn ghost" style={{ padding: "7px 13px", fontSize: 11 }} href={r.url} target="_blank" rel="noreferrer"><Icon name="download" size={13} stroke="var(--ink)" />{tr("Ver", "View")}</a>
+                        ? <AbrirArchivo className="sa-file-btn ghost" style={{ padding: "7px 13px", fontSize: 11 }} url={r.url} lang={lang}><Icon name="download" size={13} stroke="var(--ink)" />{tr("Ver", "View")}</AbrirArchivo>
                         : <span className="sa-uplist-pending">{r.sessionOnly ? tr("solo esta sesión", "this session only") : tr("sin enlace", "no link")}</span>}
                       <button className="sa-uplist-del" onClick={() => del(r)} title={tr("Borrar", "Delete")}><Icon name="trash" size={14} stroke="currentColor" /></button>
                     </div>
@@ -2522,7 +2522,7 @@ const DepositsSection = ({ allProps, pdata, period, fmt, t, lang }) => {
                         <td>
                           <span className="sa-dep-cell">
                             {deps.map((d, i) => d.url
-                              ? <a key={d.fid || i} className="sa-dep-chip" href={d.url} target="_blank" rel="noreferrer" download title={tr("Descargar comprobante ", "Download receipt ") + (i + 1) + (d.fecha ? " · " + depFecha(d.fecha, lang) : "")}><Icon name="download" size={12} stroke="var(--ink)" />{i + 1}</a>
+                              ? <AbrirArchivo key={d.fid || i} className="sa-dep-chip" url={d.url} lang={lang} chico title={tr("Descargar comprobante ", "Download receipt ") + (i + 1) + (d.fecha ? " · " + depFecha(d.fecha, lang) : "")}><Icon name="download" size={12} stroke="var(--ink)" />{i + 1}</AbrirArchivo>
                               : <span key={d.fid || i} className="sa-dep-chip off" title={tr("Registrado sin archivo", "Logged without file")}>{i + 1}</span>)}
                             {deps.length < depMax && <FileUploadButton label={deps.length ? tr("Agregar", "Add") : tr("Subir", "Upload")} onPick={(f) => uploadFor("deposito", g, f)} busy={busyKey === g.key + "deposito"} style={{ padding: "7px 12px", fontSize: 11 }} />}
                             <span className="sa-dep-count">{deps.length}/{depMax}</span>
@@ -2531,7 +2531,7 @@ const DepositsSection = ({ allProps, pdata, period, fmt, t, lang }) => {
                         <td>{!g.needsRet
                           ? <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontFamily: "var(--sans)", fontSize: 11, color: "var(--fg-muted)" }}><Farol na /> {tr("No aplica", "N/A")}</span>
                           : ret && ret.url
-                            ? <a className="sa-file-btn ghost" style={{ padding: "7px 12px", fontSize: 11 }} href={ret.url} target="_blank" rel="noreferrer" download><Icon name="download" size={13} stroke="var(--ink)" />{tr("Descargar", "Download")}</a>
+                            ? <AbrirArchivo className="sa-file-btn ghost" style={{ padding: "7px 12px", fontSize: 11 }} url={ret.url} lang={lang}><Icon name="download" size={13} stroke="var(--ink)" />{tr("Descargar", "Download")}</AbrirArchivo>
                             : <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Farol ok={!!ret} /><FileUploadButton label={ret ? tr("Reemplazar", "Replace") : tr("Subir", "Upload")} onPick={(f) => uploadFor("retencion", g, f)} busy={busyKey === g.key + "retencion"} /></span>}</td>
                         <td><MailCell g={g} /></td>
                       </tr>

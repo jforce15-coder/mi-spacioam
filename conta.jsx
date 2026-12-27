@@ -214,7 +214,7 @@ function ContaLedger({ statements, isAdmin, q, status, lang, onEditTag, onDelete
                 <span style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--fg-muted)", letterSpacing: "0.03em" }}>{tr("Haber", "Credit")} <strong style={{ color: "var(--ink)" }}>{contaMoney(tc, s.currency)}</strong></span>
                 {pdfRec && pdfRec.url && (pdfRec.fromDrive
                   ? <a className="sa-file-btn ghost" href={pdfRec.url} target="_blank" rel="noopener noreferrer" title={contaPermisoDrive(tr)} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</a>
-                  : <ContaVerPdf url={pdfRec.url} tr={tr} />)}
+                  : <AbrirArchivo className="sa-file-btn ghost" url={pdfRec.url} lang={lang} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />PDF</AbrirArchivo>)}
                 {isAdmin && <button onClick={async () => { if (await window.saConfirm(tr("¿Quitar el estado de ", "Remove the ") + (acc.name || s.accId) + tr(" de este mes? Esto borra sus movimientos clasificados.", " statement for this month? This deletes its classified lines."))) onDeleteStatement(s.accId); }}
                   title={tr("Quitar este estado", "Remove this statement")} style={{ border: "1px solid var(--ink-08)", background: "var(--alabaster)", cursor: "pointer", borderRadius: 9, padding: "7px 9px", color: "var(--fg-muted)", display: "inline-flex" }}>
                   <Icon name="trash" size={14} stroke="currentColor" />
@@ -270,17 +270,6 @@ function ContaLedger({ statements, isAdmin, q, status, lang, onEditTag, onDelete
     try { if (window.SpacioContaPdfs) return window.SpacioContaPdfs.get(s.ym, s.accId); } catch (e) {}
     return null;
   }
-}
-
-// El PDF de un estado de cuenta es privado: se abre con la sesión. Si no se pudo, lo dice ahí mismo.
-function ContaVerPdf({ url, tr }) {
-  const [st, setSt] = React.useState("");
-  return (
-    <React.Fragment>
-      <button type="button" className="sa-file-btn ghost" disabled={st === "va"} onClick={async () => { setSt("va"); setSt((await window.SpacioFiles.abrirPrivado(url)) ? "" : "no"); }} style={{ padding: "7px 12px", fontSize: 11 }}><Icon name="download" size={13} stroke="currentColor" />{st === "va" ? tr("Abriendo…", "Opening…") : "PDF"}</button>
-      {st === "no" && <span role="alert" style={{ fontFamily: "var(--sans)", fontSize: 11.5, color: "var(--attention-text)" }}>{tr("No pudimos abrirlo. Intenta otra vez.", "We couldn't open it. Try again.")}</span>}
-    </React.Fragment>
-  );
 }
 
 // ---------- sección principal ----------
