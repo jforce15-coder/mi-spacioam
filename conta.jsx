@@ -316,6 +316,13 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
     cargarMeses();
     if (isAdmin) { window.SpacioContaStore.reintentar(); window.SpacioContaOpex.reintentar(); }   // lo que no llegó a la hoja
   }, []);
+  useEffect(() => { window.addEventListener("sa-conta-guardado", reload); return () => window.removeEventListener("sa-conta-guardado", reload); }, []);
+  const fallidos = isAdmin ? window.SpacioContaStore.fallidos() : [];
+  const viejas = isAdmin ? window.SpacioContaStore.viejas() : [];
+  const nombreEstado = (s) => contaMonthLabel(s.ym) + " · " + ((window.SpacioConta.accountById(s.accId) || {}).name || s.accId);
+  const usarVieja = async (v) => {
+    if (await window.saConfirm({ title: tr("¿Guardar la copia de este navegador?", "Save this browser's copy?"), body: tr("Reemplaza lo que la hoja tiene de ", "It replaces what the sheet has for ") + nombreEstado(v) + ".", label: tr("Mantén para guardar", "Hold to save"), icon: "upload", danger: true, es: lang === "es" })) { window.SpacioContaStore.usarVieja(v.clave); reload(); }
+  };
   const avisoMeses = !liveBusy && window.SpacioContaLive ? window.SpacioContaLive.aviso() : null;
   const months = useMemo(() => {
     const set = {};
@@ -456,6 +463,28 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
           {avisoMeses.error !== "permiso" && <button className="sa-file-btn ghost" onClick={cargarMeses} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Reintentar", "Retry")}</button>}
         </div>
       )}
+
+      {fallidos.length > 0 && (
+        <div className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center" }}>
+          <Icon name="alert" size={18} stroke="var(--peach)" />
+          <span style={{ flex: 1 }}>{fallidos.map(s => (s.borrado ? tr("No se pudo quitar de la hoja: ", "Couldn't remove from the sheet: ") : tr("No se pudo guardar en la hoja: ", "Couldn't save to the sheet: ")) + nombreEstado(s) + ".").join(" ")} {tr("Queda pendiente.", "It stays pending.")}</span>
+          <button className="sa-file-btn ghost" onClick={() => window.SpacioContaStore.reintentar()} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Reintentar", "Retry")}</button>
+        </div>
+      )}
+
+      {viejas.map(v => (
+        <div key={v.clave} className="sa-overdue lvl2" role="status" style={{ marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
+          <Icon name="alert" size={18} stroke="var(--peach)" />
+          <span style={{ flex: "1 1 260px" }}>
+            {tr("Este navegador tiene otra versión de ", "This browser has another version of ") + nombreEstado(v) + tr(". Abajo ves la de la hoja. Movimientos distintos: ", ". Below is the sheet's. Different lines: ") + v.cambios.length + "."}
+            {v.cambios.slice(0, 3).map((c, i) => { const r = c.aqui || c.hoja; return (
+              <span key={i} style={{ display: "block", marginTop: 4, fontSize: 11.5 }}>{contaBIDate(r.date)} · {r.desc} · {tr("aquí: ", "here: ")}{c.aqui ? c.aqui.tag || tr("sin clasificar", "unclassified") : tr("no está", "missing")} · {tr("hoja: ", "sheet: ")}{c.hoja ? c.hoja.tag || tr("sin clasificar", "unclassified") : tr("no está", "missing")}</span>
+            ); })}
+          </span>
+          <button className="sa-file-btn ghost" onClick={() => { window.SpacioContaStore.descartarVieja(v.clave); reload(); }} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Dejar la de la hoja", "Keep the sheet's")}</button>
+          <button className="sa-file-btn ghost" onClick={() => usarVieja(v)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Usar esta copia", "Use this copy")}</button>
+        </div>
+      ))}
 
       {isAdmin && <ContaUpload ym={ym} onSaved={reload} lang={lang} t={t} />}
 

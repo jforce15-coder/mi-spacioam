@@ -172,7 +172,7 @@ function app(respuesta) {
   const k = caja();
   k.api({ session: 'juan' }); const g1 = k.llamadas.gviz;
   k.api({ session: 'juan' });
-  ok(g1 === 10 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (10 pestañas por gviz la primera vez —SETUP va directo y «Long term» no existe—, 0 la segunda)');
+  ok(g1 === 9 && k.llamadas.gviz === g1, 'la segunda lectura sale de la caché (9 pestañas por gviz la primera vez —SETUP y Contabilidad van directo y «Long term» no existe—, 0 la segunda)');
   k.api({ session: 'a' });
   ok(k.llamadas.gviz === g1, 'la lectura del socio también sale de la caché (se filtra después)');
   k.ctx.sa_hojasDirty_(); k.props.SA_HOJAS_STAMP += 'b';   // lo que hace doPost tras escribir (y que no choque con el mismo milisegundo)

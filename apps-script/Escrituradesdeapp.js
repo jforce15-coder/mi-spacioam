@@ -84,6 +84,8 @@ function doPostReal_(e) {
     if (body.action === "leerHojas") return sa_json(leerHojasOp_(body, __ses));
     /* Contabilidad (contabanco.js): los meses del banco, solo para el administrador principal y el contador. */
     if (body.action === "contaMeses") return sa_json(contaMesesOp_(body, __ses));
+    /* Lo que Contabilidad y Pedidos Ya leen de otras hojas (otrashojas.js): solo quien ve esas pantallas. */
+    if (body.action === "otraHoja") return sa_json(otraHojaOp_(body, __ses));
     if (body.action === "contaPreferencias") return sa_json(contaPreferenciasOp_(body, __ses));
     if (body.action === "contaAgregar") return sa_json(contaAgregarOp_(body, __ses));
     var rolMi = String((__ses && __ses.apps && __ses.apps.mi) || "");
@@ -943,16 +945,32 @@ function sa_writeConta(ss, body) {
   var ym = String(body.ym || "").trim();
   var account = String(body.account || "").trim();
   if (!ym || !account) return { ok: false, error: "ym y account requeridos" };
-  var c = sa_contaHoja_(ss), sh = c.sh, map = c.map;
-  // borra filas previas de este (ym, account)
-  var data = sh.getDataRange().getValues();
+  var c = sa_contaHoja_(ss), sh = c.sh, map = c.map, zona = ss.getSpreadsheetTimeZone();
+  // primero lo nuevo y después se borran las filas de antes de este (ym, account): si algo falla, no se pierde el mes
+  var data = sh.getDataRange().getValues(), escritas = sa_contaPoner_(c, body);
   for (var r = data.length - 1; r >= 1; r--) {
-    if (String(data[r][map["ym"]]) === ym && String(data[r][map["account"]]) === account) sh.deleteRow(r + 1);
+    if (cbTexto_(data[r][map["ym"]], zona, "yyyy-MM") === ym && String(data[r][map["account"]]).trim() === account) sh.deleteRow(r + 1);
   }
-  var width = sh.getLastColumn();
-  var out = sa_contaFilas_(map, width, body);
-  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, width).setValues(out);
-  return { ok: true, written: out.length, ym: ym, account: account };
+  return { ok: true, written: escritas, ym: ym, account: account };
+}
+/* Escribe body.rows al final de «Contabilidad»; la usan writeConta y contaAgregar. Las columnas de texto se vuelven de
+   texto antes: así la hoja no convierte lo que diga el banco en fecha, número ni fórmula. */
+var SA_CONTA_TEXTO_ = ["ym", "account", "currency", "date", "doc", "desc", "tt", "tag", "categoria", "factura", "pdf_url"];
+/* La primera fila libre, con lugar para n filas: al final de la hoja se agregan las que falten. */
+function sa_filaLibre_(sh, n) {
+  var desde = sh.getLastRow() + 1, faltan = desde + n - 1 - sh.getMaxRows();
+  if (faltan > 0) sh.insertRowsAfter(sh.getMaxRows(), faltan);
+  return desde;
+}
+function sa_contaPoner_(c, body) {
+  var ancho = c.sh.getLastColumn(), filas = sa_contaFilas_(c.map, ancho, body);
+  if (!filas.length) return 0;
+  var desde = sa_filaLibre_(c.sh, filas.length);
+  SA_CONTA_TEXTO_.forEach(function (n) { c.sh.getRange(desde, c.map[n] + 1, filas.length, 1).setNumberFormat("@"); });
+  var rango = c.sh.getRange(desde, 1, filas.length, ancho); rango.setValues(filas);
+  // por si alguna igual quedó como fórmula: se escribe con apóstrofo, que la hoja siempre lee como texto
+  rango.getFormulas().forEach(function (f, i) { f.forEach(function (x, j) { if (x) c.sh.getRange(desde + i, j + 1).setValue("'" + filas[i][j]); }); });
+  return filas.length;
 }
 /* La pestaña «Contabilidad» con todas sus columnas (la crea si falta). También la usa contaAgregar (contabanco.js). */
 function sa_contaHoja_(ss) {
@@ -970,7 +988,7 @@ function sa_contaFilas_(map, width, body) {
     function set(col, val) { if (map[col] != null) arr[map[col]] = val; }
     set("ym", String(body.ym).trim()); set("account", String(body.account).trim()); set("currency", body.currency || "");
     set("date", rw.date || ""); set("doc", rw.doc || ""); set("desc", rw.desc || "");
-    set("debe", rw.debit || 0); set("haber", rw.credit || 0); set("saldo", rw.saldo || 0);
+    set("debe", lhNum_(rw.debit)); set("haber", lhNum_(rw.credit)); set("saldo", lhNum_(rw.saldo));
     set("tt", rw.tt || ""); set("tag", rw.tag || ""); set("categoria", rw.categoria || rw.category || "");
     set("factura", rw.factura || "");
     set("pdf_url", pdfUrl); set("savedAt", now);

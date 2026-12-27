@@ -2061,7 +2061,7 @@ function PyaReportesPanel({ lang, propOptions, addImported, imported, active }) 
       setReps(all);
       setMsg(tr("Sincronizado · " + all.length + " reporte(s) de mantenimiento desde el 1 de julio 2026.", "Synced · " + all.length + " maintenance report(s) since July 1, 2026."));
     } catch (e) {
-      setMsg(tr("No se pudo leer la hoja de reportes: " + (e && e.message ? e.message : "error") + ". Verifica que esté compartida como “cualquiera con el enlace”.", "Could not read the reports sheet: " + (e && e.message ? e.message : "error") + ". Make sure it is shared as “anyone with the link”."));
+      setMsg(tr("No se pudo leer la hoja de reportes: " + (e && e.message ? e.message : "error") + ". Vuelve a intentar en unos segundos.", "Could not read the reports sheet: " + (e && e.message ? e.message : "error") + ". Try again in a few seconds."));
     }
     setBusy("");
   };

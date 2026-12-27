@@ -325,11 +325,11 @@ function cfBankDebits() {
   ((window.SpacioData && window.SpacioData.conta) || []).forEach(r => push(r, r.ym, r.account, r.currency));
   return out;
 }
-const CF_GROW_KEY = "sa-grow-sheet";
-function cfGrowId() { return (localStorage.getItem(CF_GROW_KEY) || "").trim(); }
-async function cfGrowLoad(sid) {
-  const tab = async (n) => { const r = await fetch("https://docs.google.com/spreadsheets/d/" + sid + "/gviz/tq?tqx=out:csv&sheet=" + encodeURIComponent(n)); const t = await r.text(); if (/<html/i.test(t.slice(0, 200))) throw new Error("La hoja de Grow no es pública (Compartir → cualquier persona con el enlace)."); const rows = cfCSV(t); const h = (rows[0] || []).map(x => x.trim()); return rows.slice(1).filter(r => r.some(c => c && c.trim())).map(r => { const o = {}; h.forEach((k, i) => { o[k] = (r[i] || "").trim(); }); return o; }); };
-  const [facts, asig, proys] = await Promise.all([tab("10_FACTURAS"), tab("11_FACTURA_ASIGNACIONES").catch(() => []), tab("01_PROYECTOS").catch(() => [])]);
+// Las facturas de ejecución de Grow, por el Apps Script de Mi con la sesión (acción otraHoja, apps-script/otrashojas.js)
+async function cfGrowLoad() {
+  const r = await window.SpacioWrite.post("otraHoja", { cual: "grow" });
+  if (!r || !r.ok) throw new Error();
+  const facts = r.pestanas["10_FACTURAS"], asig = r.pestanas["11_FACTURA_ASIGNACIONES"], proys = r.pestanas["01_PROYECTOS"];
   const pBy = {}; proys.forEach(p => { pBy[p.proyecto_id] = p; });
   const aBy = {}; asig.forEach(a => { (aBy[a.factura_id] = aBy[a.factura_id] || []).push(a); });
   const props = ((window.SpacioData && window.SpacioData.propertyList) || []).map(p => ({ name: p.name }));
@@ -580,22 +580,17 @@ function ContaFacturasSection({ lang }) {
   const [bucket, setBucket] = cfUseState("all");
   const [grow, setGrow] = cfUseState(null);
   const [growMsg, setGrowMsg] = cfUseState("");
-  const [growId, setGrowId] = cfUseState(() => cfGrowId());
   const [growOpen, setGrowOpen] = cfUseState(false);
-  const loadGrow = async (sid) => {
-    sid = String(sid || "").trim().replace(/^.*\/d\/([^/]+).*$/, "$1");
-    if (!sid) { setGrow(null); setGrowMsg(""); return; }
-    if (sid !== cfGrowId()) { try { localStorage.setItem(CF_GROW_KEY, sid); } catch (e) {} cfAprendio(); }
+  const loadGrow = async () => {
     setGrowMsg(tr("Leyendo Grow…", "Reading Grow…"));
-    try { const g = await cfGrowLoad(sid); setGrow(g); setGrowMsg(g.length ? tr(g.length + " factura(s) de ejecución en Grow.", g.length + " Grow invoices.") : tr("Grow conectado, pero aún no tiene facturas de ejecución cargadas.", "Grow connected, no execution invoices yet.")); }
-    catch (e) { setGrow(null); setGrowMsg(e.message || tr("No se pudo leer Grow.", "Could not read Grow.")); }
+    try { const g = await cfGrowLoad(); setGrow(g); setGrowMsg(g.length ? tr(g.length + " factura(s) de ejecución en Grow.", g.length + " Grow invoices.") : tr("Grow conectado, pero aún no tiene facturas de ejecución cargadas.", "Grow connected, no execution invoices yet.")); }
+    catch (e) { setGrow(null); setGrowMsg(tr("No pudimos leer Grow. Vuelve a intentar en unos segundos.", "We couldn't read Grow. Try again in a few seconds.")); }
   };
-  cfUseEffect(() => { if (growId) loadGrow(growId); }, []);
+  cfUseEffect(() => { loadGrow(); }, []);
   const [catsTick, setCatsTick] = cfUseState(0);
-  // llegó lo que ya estaba guardado en la hoja de Mi: categorías propias y la hoja de Grow
+  // llegaron las categorías propias que ya estaban guardadas en la hoja de Mi
   cfUseEffect(() => {
-    let g = cfGrowId();
-    const h = () => { setCatsTick(t => t + 1); const n = cfGrowId(); if (n && n !== g) { g = n; setGrowId(n); loadGrow(n); } };
+    const h = () => setCatsTick(t => t + 1);
     window.addEventListener("sa-conta-aprendido", h); return () => window.removeEventListener("sa-conta-aprendido", h);
   }, []);
 
@@ -918,10 +913,7 @@ function ContaFacturasSection({ lang }) {
           )}
           {growOpen && (
             <div className="cf-grow">
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input className="lt-in" style={{ flex: 1, minWidth: 220 }} value={growId} onChange={e => setGrowId(e.target.value)} placeholder={tr("ID o enlace de la hoja “Spacio AM · Gestión” de Grow", "Grow sheet ID or link")} />
-                <button className="cf-btn dark" onClick={() => loadGrow(growId)}>{tr("Conectar", "Connect")}</button>
-              </div>
+              <button className="cf-btn ghost" onClick={loadGrow}>{tr("Leer otra vez", "Read again")}</button>
               <span className="cf-auto-s">{growMsg || tr("Se leen 10_FACTURAS y 11_FACTURA_ASIGNACIONES. Cada factura se empareja por número, o por monto y fecha, y hereda la propiedad del proyecto. Mientras Grow no tenga los proyectos anteriores, clasifica el mobiliario a mano con “" + CF_MOB + "”.", "Reads 10_FACTURAS and 11_FACTURA_ASIGNACIONES.")}</span>
             </div>
           )}

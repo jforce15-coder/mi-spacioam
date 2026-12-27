@@ -8,7 +8,8 @@
    4. Lo guardado en el navegador es de una persona: al salir se borra lo que ya está en la hoja; lo que no, se avisa y queda
       apartado para su dueño. Lo que Contabilidad aprende vive en la hoja y lo que ya había aquí sube la primera vez sin pisar.
    5. writeConta: solo quien edita Contabilidad en la pantalla.
-   6. La página no trae movimientos ni números de cuenta completos, ni baja hojas de Google.
+   6. Ir y volver sin perder ediciones, copias viejas, quitar un estado, textos que parecen fórmula y lo que se lee de otras hojas.
+   7. La página no trae movimientos ni números de cuenta completos, ni baja hojas de Google.
    node .github/conta-banco.js [carpeta] */
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 const RAIZ = path.resolve(process.argv[2] || path.join(__dirname, '..')), AS = path.join(RAIZ, 'apps-script');
@@ -31,22 +32,23 @@ const ver = v => v instanceof Date ? v.escrito || v.toISOString().slice(8, 10) +
 
 function servidor(o) {
   o = o || {};
-  const cache = {}, props = {}, abiertas = [], textos = {};
+  const cache = {}, props = {}, abiertas = [], textos = {}, extra = {};
   const conta = { Contabilidad: [['ym', 'account', 'currency', 'date', 'doc', 'desc', 'debe', 'haber', 'saldo', 'tt', 'tag', 'categoria', 'factura', 'pdf_url', 'savedAt']] };
   const libro = (hojas, propia) => {
     const hoja = n => {
       const d = hojas[n], ancho = () => Math.max(0, ...d.map(f => f.length));
       const rango = (r, c, al, an) => {
+        if (r + al - 1 > Math.max(d.length, 40 + (extra[n] || 0))) throw new Error('fuera de la hoja');
         const celdas = f => { const out = []; for (let i = 0; i < al; i++) { const fila = []; for (let j = 0; j < an; j++) fila.push(f((d[r - 1 + i] || [])[c - 1 + j])); out.push(fila); } return out; };
-        return { getValues: () => celdas(v => v == null ? '' : v), getDisplayValues: () => celdas(ver),
-          setNumberFormat() { for (let i = 0; i < al; i++) textos[n + (r + i) + '|' + c] = 1; return this; },
+        return { getValues: () => celdas(v => v == null ? '' : v), getDisplayValues: () => celdas(ver), getFormulas: () => celdas(v => v === '#FORMULA' ? '=x' : ''),
+          setNumberFormat() { if (o.sinFormato) return this; for (let i = 0; i < al; i++) textos[n + (r + i) + '|' + c] = 1; return this; },
           /* Como la hoja de verdad: vuelve número o fecha lo que lo parece, salvo donde la columna es texto. */
           setValues(v) { v.forEach((f, i) => { const fila = d[r - 1 + i] = d[r - 1 + i] || []; f.forEach((x, j) => {
-            if (typeof x === 'string' && !textos[n + (r + i) + '|' + (c + j)]) { if (/^\d+$/.test(x)) x = Number(x); else if (/^\d{4}-\d{2}(-\d{2})?$/.test(x)) x = Object.assign(new Date(x + (x.length === 7 ? '-01' : '') + 'T00:00:00Z'), { escrito: x }); else if (/^\d+ mayo \d{4}$/.test(x)) x = new Date('2026-05-15T00:00:00Z'); }
+            if (typeof x === 'string' && !textos[n + (r + i) + '|' + (c + j)]) { if (x[0] === "'") x = x.slice(1); else if (/^[=+]/.test(x)) x = '#FORMULA'; else if (/^\d+$/.test(x)) x = Number(x); else if (/^\d{4}-\d{2}(-\d{2})?$/.test(x)) x = Object.assign(new Date(x + (x.length === 7 ? '-01' : '') + 'T00:00:00Z'), { escrito: x }); else if (/^\d+ mayo \d{4}$/.test(x)) x = new Date('2026-05-15T00:00:00Z'); }
             fila[c - 1 + j] = x; }); }); return this; },
           setValue(x) { return this.setValues([[x]]); } };
       };
-      return { getName: () => n, getLastRow: () => d.length, getLastColumn: ancho, getRange: (r, c, al, an) => rango(r, c, al || 1, an || 1), getDataRange: () => rango(1, 1, d.length, ancho()), deleteRow: r => { d.splice(r - 1, 1); } };
+      return { getName: () => n, getLastRow: () => d.length, getMaxRows: () => Math.max(d.length, 40 + (extra[n] || 0)), insertRowsAfter: (r, k) => { extra[n] = r + k - 40; }, getLastColumn: ancho, getRange: (r, c, al, an) => rango(r, c, al || 1, an || 1), getDataRange: () => rango(1, 1, d.length, ancho()), deleteRow: r => { d.splice(r - 1, 1); } };
     };
     return { getSheets: () => Object.keys(hojas).map(hoja), getSheetByName: n => hojas[n] ? hoja(n) : null, insertSheet: n => { hojas[n] = []; return hoja(n); }, getSpreadsheetTimeZone: () => 'UTC', getName: () => 'x' };
   };
@@ -61,10 +63,10 @@ function servidor(o) {
       base64EncodeWebSafe: b => Buffer.from(b.map(x => x & 255)).toString('base64url'), formatDate: (d, z, f) => d.toISOString().slice(0, f === 'yyyy-MM' ? 7 : 10) },
     ScriptApp: { getOAuthToken: () => 't' }, GmailApp: { getAliases: () => [] }, Logger: { log() {} },
     UrlFetchApp: { fetch() { throw new Error('sin red'); }, fetchAll() { throw new Error('sin red'); } },
-    SpreadsheetApp: { flush() {}, openById: id => { abiertas.push(id); if (id === ctx.SA_SHEET_ID) return libro(conta); if (id === o.cerrada) throw new Error('sin permiso'); return libro(MES()); } }
+    SpreadsheetApp: { flush() {}, openById: id => { abiertas.push(id); if (id === ctx.SA_SHEET_ID) return libro(conta); if (id === o.cerrada) throw new Error('sin permiso'); if ((o.otras || {})[id]) return libro(o.otras[id]); return libro(MES()); } }
   };
   vm.createContext(ctx);
-  ['Escrituradesdeapp.js', 'PLANTILLA-CORREOS.js', 'sesion.js', 'cupo.js', 'enlaces.js', 'fichasocio.js', 'leerhojas.js', 'contabanco.js']
+  ['Escrituradesdeapp.js', 'PLANTILLA-CORREOS.js', 'sesion.js', 'cupo.js', 'enlaces.js', 'fichasocio.js', 'leerhojas.js', 'contabanco.js', 'otrashojas.js']
     .forEach(f => vm.runInContext(fs.readFileSync(path.join(AS, f), 'utf8'), ctx, { filename: f }));
   vm.runInContext("SES_ROBOT_HASH_ = '" + crypto.createHash('sha256').update('llave-robot').digest('hex') + "';", ctx);
   const SES = { juan: { apps: { mi: 'admin_principal' } }, conta: { apps: { mi: 'contador' } }, socio: { apps: { mi: 'socio' } }, otra: { apps: { hola: 'admin_principal' } } };
@@ -115,7 +117,7 @@ function app(mem, quien, api, datos) {
   ['conta-privado.js', 'conta-data.js', 'conta-parse.js', 'conta-store.js', 'conta-live2026.js', 'conta-opex.js'].forEach(f => vm.runInContext(leer(f), cx, { filename: f }));
   return { w, pedidos };
 }
-const ana = { email: 'ana@prueba.test', apps: { mi: 'admin_principal' } }, beto = { email: 'beto@prueba.test', apps: { mi: 'contador' } }, socia = { email: 'socia@prueba.test', apps: { mi: 'socio' } };
+const ana = { user_id: 'U-ANA', email: 'ana@prueba.test', apps: { mi: 'admin_principal' } }, beto = { user_id: 'U-BETO', email: 'beto@prueba.test', apps: { mi: 'contador' } }, socia = { user_id: 'U-SOCIA', email: 'socia@prueba.test', apps: { mi: 'socio' } };
 const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.test(k)), espera = () => new Promise(r => setTimeout(r, 5));
 (async () => {
   const s = servidor(), api = (a, b) => s.api(Object.assign({ action: a, session: 'juan' }, b)), mem = { 'sa-lang': 'es' };
@@ -138,29 +140,29 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
   ok(!/\d{6}(6466|6508|6474|6482)/.test(JSON.stringify(mem)) && mias(mem).length > 3, 'en el navegador tampoco hay números de cuenta completos');
   const copia = m => JSON.parse(JSON.stringify(m)), apartadas = m => Object.keys(m).filter(k => /^sa-apartado/.test(k)), API = q => (a, b) => s.api(Object.assign({ action: a, session: q }, b));
   const m1 = copia(mem); app(m1, ana); ok(igual(mias(m1).sort(), mias(mem).sort()), 'vuelve la misma persona: su copia sigue');
-  const m2 = copia(mem); app(m2, beto); ok(igual(mias(m2), ['sa-conta-de']) && m2['sa-lang'] === 'es' && apartadas(m2).length > 0 && apartadas(m2).every(k => /ana@/.test(k)), 'entra otra persona con Contabilidad: no ve nada de la anterior (y lo que no es de Contabilidad sigue)');
+  const m2 = copia(mem); app(m2, beto); ok(igual(mias(m2), ['sa-conta-de']) && m2['sa-lang'] === 'es' && apartadas(m2).length > 0 && apartadas(m2).every(k => /conta:U-ANA\|/.test(k)), 'entra otra persona con Contabilidad: no ve nada de la anterior (y lo que no es de Contabilidad sigue)');
   const m3 = copia(mem); app(m3, socia); ok(!mias(m3).length, 'entra alguien sin Contabilidad: tampoco');
 
   /* Lo que Contabilidad aprende */
   const prefs = () => (s.conta['Contabilidad aprendido'] || []).slice(1).map(f => [f[0], JSON.parse(f[1]), JSON.parse(f[2])]), PRE = q => API(q)('contaPreferencias', {});
   const dato = (tipo, clave) => (prefs().find(f => f[0] === tipo && f[1] === clave) || [])[2];
   ok(!s.conta['Contabilidad aprendido'] && PRE('conta').ok && !s.conta['Contabilidad aprendido'], 'leer sin pestaña responde vacío y no crea nada');
-  const uno = [{ tipo: 'grow', clave: 'id', valor: 'x', antes: '' }];
+  const uno = [{ tipo: 'emitidas', clave: 'x', valor: 'x', antes: '' }];
   ok(['conta', 'socio', 'otra', ''].every(q => !API(q)('contaPreferencias', { cambios: uno }).ok) && !PRE('socio').ok && !s.conta['Contabilidad aprendido'], 'aprendido: solo el administrador principal escribe; un socio tampoco lee');
   ok(!API('juan')('contaPreferencias', { cambios: uno.concat({ tipo: 'otro', clave: 'a', valor: 'b' }) }).ok && !s.conta['Contabilidad aprendido'], 'un cambio que no es válido: no se guarda ninguno');
   API('juan')('contaPreferencias', { cambios: [{ tipo: 'aprendido', clave: 'texto de los dos', valor: 'Salario', antes: '' }] });
   /* Un navegador de antes: tiene lo suyo y nada anotado de la hoja */
   const antes = { 'sa-conta-learn': JSON.stringify({ 'texto de los dos': 'IMPUESTOS', '777': 'Mantenimientos', '=suma': 'Gasto operativo', '2026-05-04': 'Transferencia a GT' }), 'sa-fact-emit-cats': '["Categoría propia"]', 'sa-grow-sheet': 'hoja-grow-prueba', 'sa-lt-map': '{"depositante prueba":"Z1 - Uno - 1"}' };
   const p1 = copia(antes), x1 = app(p1, ana, API('juan'));
-  ok(x1.w.SpacioContaPrivado.sinGuardar() === 4 && await x1.w.SpacioContaPrivado.sincronizar() === true && x1.w.SpacioContaPrivado.sinGuardar() === 0, 'lo que ya había en el navegador sube la primera vez');
-  ok(dato('aprendido', '777') === 'Mantenimientos' && dato('aprendido', '=suma') === 'Gasto operativo' && dato('aprendido', '2026-05-04') === 'Transferencia a GT' && dato('emitidas', 'Categoría propia') && dato('grow', 'id') === 'hoja-grow-prueba' && dato('longterm', 'depositante prueba') === 'Z1 - Uno - 1', 'las cuatro cosas quedan en la hoja, tal cual, también lo que parece número, fecha o fórmula');
-  ok(dato('aprendido', 'texto de los dos') === 'Salario' && x1.w.SpacioConta.classify('texto de los dos').tag === 'Salario' && prefs().length === 7, 'sin pisar lo que ya había en la hoja');
-  await x1.w.SpacioContaPrivado.sincronizar(); ok(prefs().length === 7, 'repetirlo no duplica');
+  ok(x1.w.SpacioContaPrivado.sinGuardar() === 3 && await x1.w.SpacioContaPrivado.sincronizar() === true && x1.w.SpacioContaPrivado.sinGuardar() === 0, 'lo que ya había en el navegador sube la primera vez');
+  ok(dato('aprendido', '777') === 'Mantenimientos' && dato('aprendido', '=suma') === 'Gasto operativo' && dato('aprendido', '2026-05-04') === 'Transferencia a GT' && dato('emitidas', 'Categoría propia') && dato('longterm', 'depositante prueba') === 'Z1 - Uno - 1', 'las tres cosas quedan en la hoja, tal cual, también lo que parece número, fecha o fórmula');
+  ok(dato('aprendido', 'texto de los dos') === 'Salario' && x1.w.SpacioConta.classify('texto de los dos').tag === 'Salario' && prefs().length === 6, 'sin pisar lo que ya había en la hoja');
+  await x1.w.SpacioContaPrivado.sincronizar(); ok(prefs().length === 6, 'repetirlo no duplica');
   x1.w.SpacioConta.learn('texto de los dos', 'IMPUESTOS'); ok(x1.w.SpacioContaPrivado.sinGuardar() === 1, 'lo que la persona cambia queda pendiente');
-  await x1.w.SpacioContaPrivado.sincronizar(); ok(dato('aprendido', 'texto de los dos') === 'IMPUESTOS' && prefs().length === 7, 'y ese cambio sí reemplaza lo suyo de antes');
+  await x1.w.SpacioContaPrivado.sincronizar(); ok(dato('aprendido', 'texto de los dos') === 'IMPUESTOS' && prefs().length === 6, 'y ese cambio sí reemplaza lo suyo de antes');
   x1.w.SpacioContaPrivado.apartar(); ok(!mias(p1).length && !apartadas(p1).length, 'todo guardado: al salir no queda nada');
   const p2 = {}, x2 = app(p2, ana, API('juan')); await x2.w.SpacioContaPrivado.sincronizar();
-  ok(x2.w.SpacioConta.classify('777').tag === 'Mantenimientos' && p2['sa-grow-sheet'] === 'hoja-grow-prueba' && igual(JSON.parse(p2['sa-fact-emit-cats']), ['Categoría propia']) && x2.w.SpacioContaPrivado.sinGuardar() === 0, 'en otro navegador vuelve todo');
+  ok(x2.w.SpacioConta.classify('777').tag === 'Mantenimientos' && igual(JSON.parse(p2['sa-fact-emit-cats']), ['Categoría propia']) && x2.w.SpacioContaPrivado.sinGuardar() === 0, 'en otro navegador vuelve todo');
   const p3 = {}, x3 = app(p3, beto, API('conta')); await x3.w.SpacioContaPrivado.sincronizar(); ok(x3.w.SpacioConta.classify('777').tag === 'Mantenimientos' && x3.pedidos.every(q => !q[1].cambios), 'el contador lo recibe y no manda nada');
   ok(!s.ctx.LH_PESTANAS_.includes('Contabilidad aprendido'), 'leerHojas no entrega esa pestaña');
   /* La hoja no contesta */
@@ -186,7 +188,7 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
   const viejo = () => ({ 'sa-conta-index': '["2026-01|op-gtq"]', 'sa-conta-stmt-2026-01|op-gtq': JSON.stringify({ ym: '2026-01', accId: 'op-gtq', rows: [{ desc: 'p', tag: 'Transferencia a Quetzales a cuenta ' + N('6466') + ' de Spacio AM' }] }) });
   const m7 = viejo(), o = app(m7, ana, null, { conta: [] }); ok(o.w.SpacioContaPrivado.sinGuardar() === 1 && !/\d{10}/.test(m7['sa-conta-stmt-2026-01|op-gtq']), 'lo de antes de este cambio se conserva para el administrador, con cuatro dígitos, y se sabe si falta en la hoja');
   const m8 = Object.assign(viejo(), antes); app(m8, beto); ok(igual(mias(m8), ['sa-conta-de']), 'si primero entra el contador, no lo ve');
-  const w8 = app(m8, ana); ok(w8.w.SpacioContaStore.getStatement('2026-01', 'op-gtq') && m8['sa-grow-sheet'] === 'hoja-grow-prueba' && !apartadas(m8).length, 'y el administrador lo recupera');
+  const w8 = app(m8, ana); ok(w8.w.SpacioContaStore.getStatement('2026-01', 'op-gtq') && !apartadas(m8).length, 'y el administrador lo recupera');
   const main = leer('main.jsx'), sale = main.slice(main.indexOf('const salir ='), main.indexOf('const tablero ='));
   ok(/onLogout=\{salir\}/.test(main) && sale.indexOf('guardarTodo()') > 0 && sale.indexOf('guardarTodo()') < sale.indexOf('saConfirm') && sale.indexOf('saConfirm') < sale.indexOf('CP.apartar()') && sale.indexOf('CP.apartar()') < sale.indexOf('borrar()'), 'salir: primero guarda, si falta algo avisa, y después aparta y cierra la sesión');
   const html = leer('index.html'); ok(html.indexOf('conta-privado.js') > 0 && html.indexOf('conta-privado.js') < html.indexOf('conta-data.js'), 'conta-privado.js va antes que los demás de Contabilidad');
@@ -199,11 +201,79 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     ok(['ping', 'uploadFile', 'linkFacturas', 'ocrFactura'].every(x => q.ctx.SA_UPLOAD_ACTIONS[x]), 'subir archivos y facturas sigue igual para los usuarios de Mi');
     const jsx = leer('conta.jsx'); ok(/\{isAdmin && <ContaUpload /.test(jsx) && /isAdmin\s*\?\s*<TagPicker /.test(jsx) && /\{isAdmin && <button onClick=\{async \(\) => \{ if \(await window\.saConfirm\(tr\("¿Quitar el estado/.test(jsx), 'en la pantalla también: subir, clasificar y quitar son solo del administrador'); }
 
-  /* ── 6 ── */
+  /* ── 6 ── Ir y volver: lo último guardado manda sobre el mes del banco */
+  const datos = q => { const f = q.api({ action: 'leerHojas', session: 'juan', tabs: ['Contabilidad'], fresco: true }).tabs.Contabilidad, h = f[0], v = (x, n) => x[h.indexOf(n)] || '';
+    return { conta: f.slice(1).map(x => ({ ym: v(x, 'ym'), account: v(x, 'account'), currency: v(x, 'currency'), date: v(x, 'date'), doc: v(x, 'doc'), desc: v(x, 'desc'), debit: +v(x, 'debe') || 0, credit: +v(x, 'haber') || 0, saldo: +v(x, 'saldo') || 0, tt: v(x, 'tt'), tag: v(x, 'tag'), category: v(x, 'categoria'), factura: v(x, 'factura') })) }; };
+  const editar = (x, i, tag, acc) => { const e = x.w.SpacioContaStore.getStatement('2026-01', acc || 'op-gtq'); e.rows[i].tag = tag; e.rows[i].source = 'manual'; x.w.SpacioContaStore.saveStatement(e); };
+  const tagsDe = q => datos(q).conta.filter(r => r.ym === '2026-01' && r.account === 'op-gtq').map(r => r.tag), vista = x => x.w.SpacioContaStore.getStatement('2026-01', 'op-gtq').rows.map(r => r.tag);
+  const abrir = async (m, q, quien) => { await espera(); const x = app(m, quien || ana, (a, b) => q.api(Object.assign({ action: a, session: 'juan' }, b)), datos(q)); await x.w.SpacioContaLive.load(); return x; };
+  for (const como of ['sale', 'la sesión vence sola']) {
+    const q = servidor(), m = {}, a1 = await abrir(m, q); editar(a1, 0, 'Salario'); await espera();
+    if (como === 'sale') { await a1.w.SpacioContaPrivado.guardarTodo(); a1.w.SpacioContaPrivado.apartar(); } else app(m, null);
+    const a2 = await abrir(m, q); const vio = vista(a2)[0]; editar(a2, 1, 'IMPUESTOS'); await espera();
+    ok(vio === 'Salario' && igual(vista(a2).slice(0, 2), ['Salario', 'IMPUESTOS']) && igual(tagsDe(q).slice(0, 2), ['Salario', 'IMPUESTOS']), como + ', vuelve y edita otra fila: las dos ediciones quedan a la vista y en la hoja');
+  }
+  { const q = servidor(), m1 = {}, m2 = {}, a = await abrir(m1, q); editar(a, 0, 'Salario'); await espera();
+    const b = await abrir(m2, q); editar(b, 1, 'IMPUESTOS'); await espera();
+    const c = await abrir(m1, q); editar(c, 2, 'Contabilidad'); await espera();
+    ok(igual(tagsDe(q), ['Salario', 'IMPUESTOS', 'Contabilidad']), 'dos navegadores: la copia que ya estaba guardada no le gana a lo que el otro guardó después'); }
+  { const q = servidor(), m = {}, a = await abrir(m, q); let suelta = null, n = 0; const real = a.w.SpacioWrite.post;
+    a.w.SpacioWrite.post = async (x, y) => { if (x === 'writeConta' && !n++) await new Promise(r => { suelta = r; }); return real(x, y); };
+    editar(a, 0, 'Salario'); await espera(); editar(a, 1, 'IMPUESTOS'); await espera(); suelta(); await espera();
+    ok(igual(tagsDe(q).slice(0, 2), ['Salario', 'IMPUESTOS']) && !a.w.SpacioContaPrivado.esPendiente('sa-conta-stmt-2026-01|op-gtq'), 'un envío lento no pisa a otro más nuevo'); }
+
+  /* Una copia de antes de la marca «pend» */
+  { const q = servidor(), m = {}, a = await abrir(m, q); editar(a, 0, 'Salario'); await espera();
+    const k = 'sa-conta-stmt-2026-01|op-gtq', otra = JSON.parse(m[k]); delete otra.pend; const sinMarca = (cambia) => { const c = copia(otra); cambia(c.rows); return { 'sa-conta-index': '["2026-01|op-gtq"]', [k]: JSON.stringify(c) }; };
+    const m1 = sinMarca(() => {}), x1 = await abrir(m1, q); ok(x1.w.SpacioContaPrivado.sinGuardar() === 0 && !x1.w.SpacioContaStore.viejas().length, 'copia vieja igual a la hoja: no hay nada que avisar');
+    for (const [que, cambia] of [['tag', r => { r[0].tag = 'Otro'; }], ['categoría', r => { r[0].category = 'Otra'; }], ['factura', r => { r[0].factura = 'F-1'; }], ['documento', r => { r[0].doc = '9'; }], ['monto', r => { r[0].debit = 1; }], ['fecha', r => { r[0].date = '2026-01-09'; }]]) {
+      const mm = sinMarca(cambia), x = await abrir(mm, q); if (!(x.w.SpacioContaPrivado.sinGuardar() === 1)) ok(false, 'copia vieja que difiere en ' + que + ': se avisa'); }
+    const m2 = sinMarca(r => { r[0].tag = 'Otro'; }), antesHoja = tagsDe(q), x2 = await abrir(m2, q); await x2.w.SpacioContaStore.reintentar(); await x2.w.SpacioContaPrivado.guardarTodo();
+    ok(igual(tagsDe(q), antesHoja) && vista(x2)[0] === 'Salario' && x2.w.SpacioContaPrivado.sinGuardar() === 1 && (x2.w.SpacioContaStore.viejas ? x2.w.SpacioContaStore.viejas() : []).map(v => v.cambios.length)[0] === 1, 'copia vieja distinta: no se manda sola, se ve la de la hoja y se avisa');
+    x2.w.SpacioContaPrivado.apartar(); ok(apartadas(m2).length === 1, 'y al salir no se borra: queda apartada');
+    const x3 = await abrir(m2, q); editar(x3, 1, 'IMPUESTOS'); await espera(); const v = x3.w.SpacioContaStore.viejas(); ok(v.length === 1 && tagsDe(q)[0] === 'Salario', 'editar el mes no pisa la copia vieja');
+    await x3.w.SpacioContaStore.usarVieja(v[0].clave); ok(tagsDe(q)[0] === 'Otro' && !x3.w.SpacioContaStore.viejas().length, 'si la persona la elige, se guarda');
+    const vacia = servidor(), m4 = sinMarca(() => {}), x4 = await abrir(m4, vacia); await x4.w.SpacioContaStore.reintentar(); await espera(); ok(!x4.pedidos.some(p => p[0] === 'writeConta') && x4.w.SpacioContaPrivado.sinGuardar() === 1, 'si la hoja no trajo Contabilidad, abrir no reenvía copias viejas');
+    x4.w.SpacioContaStore.descartarVieja(x4.w.SpacioContaStore.viejas()[0].clave); ok(x4.w.SpacioContaPrivado.sinGuardar() === 0, 'si la persona se queda con la de la hoja, deja de avisar'); }
+
+  /* Quitar un estado de cuenta */
+  { const q = servidor(), m = {}, a = await abrir(m, q); editar(a, 0, 'Salario'); await espera(); const b = await abrir(m, q), real = b.w.SpacioWrite.post; b.w.SpacioWrite.post = async () => ({ ok: false });
+    await b.w.SpacioContaStore.deleteStatement('2026-01', 'op-gtq'); await espera();
+    ok(b.w.SpacioContaPrivado.sinGuardar() === 1 && b.w.SpacioContaStore.fallidos()[0].borrado && vista(b)[0] !== 'Salario', 'si no se pudo quitar de la hoja, queda pendiente y se avisa');
+    b.w.SpacioWrite.post = real; await b.w.SpacioContaStore.reintentar(); ok(!tagsDe(q).length && b.w.SpacioContaPrivado.sinGuardar() === 0 && !b.w.SpacioContaStore.fallidos().length, 'al reintentar se quita de verdad'); }
+
+  /* El dueño es la persona, no su correo */
+  { const m = {}, a = app(m, ana); a.w.SpacioConta.learn('texto suyo', 'Salario'); a.w.SpacioContaPrivado.apartar();
+    const otro = app(m, { user_id: 'U-OTRA', email: ana.email, apps: ana.apps }); const no = otro.w.SpacioConta.classify('texto suyo').tag !== 'Salario'; otro.w.SpacioContaPrivado.apartar();
+    const c = app(m, Object.assign({}, ana, { email: 'nuevo@prueba.test' })); ok(no && c.w.SpacioConta.classify('texto suyo').tag === 'Salario', 'cambió su correo: recupera lo suyo; otra persona con el correo de antes, no'); }
+
+  /* Textos que parecen fórmula, fecha o número; y filas viejas con el mes vuelto fecha */
+  { const raro = { date: '2026-05-04', doc: '0012', desc: '=IMPORTXML(1)', debit: 10, credit: 0, saldo: 5, tt: '=1', tag: '=2', categoria: '+3', factura: '=4' };
+    for (const accion of ['writeConta', 'contaAgregar']) { const q = servidor(); q.api({ action: accion, session: 'juan', ym: '2026-05', account: 'op-gtq', currency: '=5', pdf: { url: '=6' }, rows: [raro], aplicar: true });
+      ok(igual(q.conta.Contabilidad[1].slice(0, 14), ['2026-05', 'op-gtq', '=5', '2026-05-04', '0012', '=IMPORTXML(1)', 10, 0, 5, '=1', '=2', '+3', '=4', '=6']), accion + ': cada texto queda tal cual, nunca como fórmula, fecha o número'); }
+    const sf = servidor({ sinFormato: true }); sf.api({ action: 'writeConta', session: 'juan', ym: '2026-05', account: 'op-gtq', rows: [raro] }); ok(!/#FORMULA/.test(JSON.stringify(sf.conta.Contabilidad)) && sf.conta.Contabilidad[1][5] === '=IMPORTXML(1)', 'aunque la hoja no respete el formato, ninguna queda como fórmula');
+    const q = servidor(), W = rows => q.api({ action: 'writeConta', session: 'juan', ym: '2026-05', account: 'op-gtq', currency: 'GTQ', rows });
+    q.conta.Contabilidad.push([new Date('2026-05-01T00:00:00Z'), 'op-gtq', 'GTQ', new Date('2026-05-04T00:00:00Z'), 2001, 'fila vieja', 10, 0, 90, 'ND', 'Salario'], [new Date('2026-06-01T00:00:00Z'), 'op-gtq', 'GTQ', '', 1, 'otro mes', 1, 0, 1]);
+    W(MAYO); ok(q.conta.Contabilidad.length === 5 && !q.conta.Contabilidad.some(f => f[5] === 'fila vieja') && q.conta.Contabilidad.some(f => f[5] === 'otro mes'), 'writeConta reemplaza el mes aunque la hoja lo hubiera vuelto fecha, y no toca otro mes');
+    q.ctx.sa_contaFilas_ = () => { throw new Error('se cortó'); }; let r = null; try { r = W([MAYO[0]]); } catch (e) {} ok(q.conta.Contabilidad.length === 5 && !(r && r.ok), 'si falla al escribir, no se pierde lo que había'); }
+
+  /* Lo que se lee de otras hojas */
+  { const OH = servidor().ctx.OH_HOJAS_ || { grow: {}, reportes: {} };
+    const q = servidor({ otras: { [OH.grow.id]: { '10_FACTURAS': [['factura_id', 'numero_factura', 'monto', 'columna de más', 'proyecto_id'], ['F-1', '77', '10', 'no sale', 'P-1'], ['', '', '', '', '']], '01_PROYECTOS': [['proyecto_id', 'nombre', 'cliente'], ['P-1', 'Uno', 'no sale']] },
+      [OH.reportes.id]: { Config: [['no sale']], Reportes: [['id', 'categoria', 'propiedad', 'telefono', 'fecha'], ['1', 'Mantenimiento', 'Uno', 'no sale', '2026-08-01'], ['2', 'Limpieza', 'no sale', 'no sale', '2026-08-01']] } } });
+    const L = b => q.api(Object.assign({ action: 'otraHoja', cual: 'grow' }, b));
+    ok([{}, { session: 'conta' }, { session: 'socio' }, { session: 'otra' }, { robot: 'llave-robot' }].every(b => { const r = L(b); return r.ok === false && !r.pestanas; }) && !q.abiertas.length, 'otras hojas: solo el administrador principal, que es quien ve esas pantallas');
+    ok(!L({ session: 'juan', cual: 'otra-hoja' }).ok && !L({ session: 'juan', cual: 'constructor' }).ok && !q.abiertas.length, 'y solo las de la lista');
+    const g = L({ session: 'juan', id: 'otra-hoja' }), rep = L({ session: 'juan', cual: 'reportes' });
+    ok(g.ok && igual(q.abiertas, [OH.grow.id, OH.reportes.id]) && igual(g.pestanas['10_FACTURAS'], [{ factura_id: 'F-1', numero_factura: '77', monto: '10', proyecto_id: 'P-1' }]) && igual(g.pestanas['11_FACTURA_ASIGNACIONES'], []) && igual(rep.pestanas, { Reportes: [{ id: '1', fecha: '2026-08-01', propiedad: 'Uno', categoria: 'Mantenimiento' }] }) && !/no sale/.test(JSON.stringify([g, rep])), 'con las columnas que la pantalla usa y nada más; de los reportes, solo mantenimiento');
+    const m = {}, x = app(m, ana, (a, b) => L(Object.assign({ session: 'juan' }, b))); if (OH.grow.id) { const cx = vm.createContext({ window: Object.assign(x.w, { SpacioData: { propertyList: [] } }), localStorage: { getItem: k => m[k] || null, setItem: (k, y) => { m[k] = y; } }, console }); vm.runInContext(leer('reportes-import.js'), cx); }
+    ok(x.w.SpacioReportes && (await x.w.SpacioReportes.sync()).length === 1 && x.pedidos.some(p => p[0] === 'otraHoja'), 'Pedidos Ya pide los reportes por ahí'); }
+
+  /* ── 7 ── */
   const front = fs.readdirSync(RAIZ).filter(f => /\.(js|jsx|html)$/.test(f)).concat(fs.readdirSync(path.join(RAIZ, 'build')).map(f => 'build/' + f)), servidorJs = fs.readdirSync(AS).map(f => 'apps-script/' + f);
   const malos = (lista, re) => lista.filter(f => re.test(leer(f)));
   const cuentas = malos(front.concat(servidorJs), /\d{6}(6466|6508|6474|6482)(?!\d)/); ok(!cuentas.length, 'ningún número de cuenta completo en el código ' + cuentas.join(' '));
   const movs = malos(front.filter(f => /conta/.test(f)), /\["\d{4}-\d{2}-\d{2}",\s*"\d+"/); ok(!movs.length, 'ningún movimiento dentro del código ' + movs.join(' '));
-  const directas = malos(front.filter(f => /conta/.test(f)), /docs\.google\.com\/spreadsheets\/d\/[^"']*["'] *\+[^;]*export/); ok(!directas.length, 'Contabilidad no baja hojas directo de Google ' + directas.join(' '));
+  const directas = malos(front, /docs\.google\.com\/spreadsheets\/d\/[^;]*?(export|gviz|output=csv)/); ok(!directas.length, 'ninguna pantalla baja hojas directo de Google ' + directas.join(' '));
   process.exit(fallo);
 })().catch(e => { console.log('::error::' + (e && e.stack || e)); process.exit(1); });

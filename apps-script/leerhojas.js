@@ -76,6 +76,9 @@ function lhLeer_(ss, tabs, fresco) {
     var sh = hojas[t.toLowerCase()];
     if (!sh) out[t] = [];                                  // la pestaña no existe: vacía (gviz devolvía la primera)
     else if (t === SA_TAB_SETUP) out[t] = lhSinClaves_(sh.getDataRange().getDisplayValues());
+    /* Contabilidad mezcla filas viejas (la hoja volvió fecha o número el texto) y nuevas (texto): gviz le pone un solo tipo a
+       cada columna y dejaría vacías las del otro. */
+    else if (t === SA_CONTA_TAB) out[t] = sh.getDataRange().getDisplayValues();
     else porGviz.push({ t: t, sh: sh });
   });
   if (porGviz.length) {

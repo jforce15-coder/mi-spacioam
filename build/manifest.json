@@ -43,7 +43,7 @@
   {
    "src": "pedidosya.jsx",
    "out": "pedidosya.js",
-   "h": "8a76078981"
+   "h": "0ca85aa213"
   },
   {
    "src": "dashboard.jsx",
@@ -63,12 +63,12 @@
   {
    "src": "conta.jsx",
    "out": "conta.js",
-   "h": "43aa1e5fcc"
+   "h": "3503902a72"
   },
   {
    "src": "conta-facturas.jsx",
    "out": "conta-facturas.js",
-   "h": "7ca4a96157"
+   "h": "11811c38ef"
   },
   {
    "src": "contratos.jsx",

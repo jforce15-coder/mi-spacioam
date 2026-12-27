@@ -98,10 +98,7 @@ function contaAgregarOp_(body, ses) {
     var out = { ok: true, aplicado: !!body.aplicar, ym: ym, account: cuenta, recibidos: rows.length, antes: antes, faltaban: faltan.length };
     if (!body.aplicar) return out;
     if (faltan.length) {
-      var c = sa_contaHoja_(ss), ancho = c.sh.getLastColumn(), desde = c.sh.getLastRow() + 1;
-      /* La descripción va como texto: «15 mayo 2026» se volvería una fecha. */
-      c.sh.getRange(desde, c.map.desc + 1, faltan.length, 1).setNumberFormat("@");
-      c.sh.getRange(desde, 1, faltan.length, ancho).setValues(sa_contaFilas_(c.map, ancho, Object.assign({}, body, { rows: faltan })));
+      sa_contaPoner_(sa_contaHoja_(ss), Object.assign({}, body, { rows: faltan }));
       SpreadsheetApp.flush(); sa_hojasDirty_();
     }
     /* Se comprueba dos veces: en la hoja y como la recibe la app (lhLeer_). */
@@ -139,13 +136,13 @@ function cbFaltan_(rows, hay) {
   });
 }
 
-/* ── Lo que Contabilidad aprende: qué etiqueta lleva cada texto del banco, las categorías propias de facturas emitidas, de
-   qué propiedad es cada depositante de Long term y la hoja de Grow. Vive en su pestaña de la hoja de Mi (la crea este
+/* ── Lo que Contabilidad aprende: qué etiqueta lleva cada texto del banco, las categorías propias de facturas emitidas y de
+   qué propiedad es cada depositante de Long term. Vive en su pestaña de la hoja de Mi (la crea este
    código), que leerHojas no entrega. La leen quienes ven Contabilidad; la escribe solo quien la edita.
    body.cambios: [{ tipo, clave, valor, antes }]; «antes» es lo último que ese navegador supo de la hoja ("" si nada). Un
    cambio entra si la hoja sigue así; si ya hay otra cosa, se queda la de la hoja. Responde todo lo guardado.
    Clave y valor van como texto JSON: la hoja no los vuelve número, fecha ni fórmula. ── */
-var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1, grow: 1 };
+var CB_PREF_TAB_ = "Contabilidad aprendido", CB_PREF_ = { aprendido: 1, emitidas: 1, longterm: 1 };
 function contaPreferenciasOp_(body, ses) {
   if (!ses) return { ok: false, error: "session" };
   var rol = String((ses.apps && ses.apps.mi) || ""), cambios = body.cambios || [];
@@ -170,7 +167,7 @@ function contaPreferenciasOp_(body, ses) {
         sh.getRange(filas[i].fila, 3, 1, 2).setValues([[JSON.stringify(c.valor), ahora]]);
       }
     });
-    if (nuevas.length) sh.getRange(sh.getLastRow() + 1, 1, nuevas.length, 4).setValues(nuevas);
+    if (nuevas.length) sh.getRange(sa_filaLibre_(sh, nuevas.length), 1, nuevas.length, 4).setValues(nuevas);
     SpreadsheetApp.flush();
     return { ok: true, datos: cbPrefDatos_(cbPrefFilas_(sh)) };   // leído de vuelta: solo se confirma lo que quedó
   } finally { lock.releaseLock(); }

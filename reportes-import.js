@@ -9,10 +9,6 @@
 (function () {
   "use strict";
 
-  var SHEET_ID = "1-SfKC-evkK24qfOrrvIrcDs6ckGAmRzSLS_IYB8cYZg";
-  // Nombres de pestaña candidatos: se prueba en orden y se cae al primer
-  // sheet del documento si ninguno responde.
-  var TABS = ["reportes", "Reportes", "reporte", "DB", "registros", ""];
   var DESDE = "2026-07-01";          // carga inicial: nada anterior a esta fecha
   var CADA_MS = 7 * 24 * 60 * 60 * 1000; // rutina semanal
   var LS_STATE = "spacio_rep_state_v1";  // { lastSync, decided:{id:"ok"|"no"} }
@@ -27,38 +23,6 @@
   function saveState(s) { writeLS(LS_STATE, s); }
   function cache() { return readLS(LS_CACHE, {}); }
   function saveCache(c) { writeLS(LS_CACHE, c); }
-
-  // ---------- CSV ----------
-  function parseCSV(text) {
-    var rows = [], row = [], cur = "", q = false;
-    for (var i = 0; i < text.length; i++) {
-      var c = text[i];
-      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
-      else if (c === '"') q = true;
-      else if (c === ",") { row.push(cur); cur = ""; }
-      else if (c === "\n") { row.push(cur); rows.push(row); row = []; cur = ""; }
-      else if (c !== "\r") cur += c;
-    }
-    if (cur.length || row.length) { row.push(cur); rows.push(row); }
-    return rows;
-  }
-  function objectify(rows) {
-    if (!rows.length) return [];
-    var head = rows[0].map(function (h) { return String(h || "").trim(); });
-    var out = [];
-    for (var i = 1; i < rows.length; i++) {
-      var r = rows[i];
-      if (r.every(function (c) { return !c || !String(c).trim(); })) continue;
-      var o = {};
-      head.forEach(function (h, j) { if (h) o[h] = r[j] != null ? String(r[j]).trim() : ""; });
-      out.push(o);
-    }
-    return out;
-  }
-  function csvURL(tab) {
-    var u = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?tqx=out:csv";
-    return tab ? u + "&sheet=" + encodeURIComponent(tab) : u;
-  }
 
   // ---------- normalización ----------
   function normDate(v) {
@@ -136,22 +100,12 @@
     };
   }
 
-  // ---------- fetch ----------
+  // ---------- lectura ----------
+  // La hoja es privada: la abre el Apps Script de Mi con la sesión (acción otraHoja, apps-script/otrashojas.js).
   async function fetchAll() {
-    var lastErr = null;
-    for (var i = 0; i < TABS.length; i++) {
-      try {
-        var res = await fetch(csvURL(TABS[i]));
-        if (!res.ok) { lastErr = new Error("HTTP " + res.status); continue; }
-        var txt = await res.text();
-        if (/^\s*</.test(txt)) { lastErr = new Error("sin acceso público"); continue; }
-        var items = objectify(parseCSV(txt));
-        // la pestaña correcta tiene las columnas esperadas
-        if (items.length && ("categoria" in items[0]) && ("propiedad" in items[0])) return items;
-        lastErr = new Error("columnas no coinciden");
-      } catch (e) { lastErr = e; }
-    }
-    throw lastErr || new Error("No se pudo leer la hoja de reportes");
+    var r = await window.SpacioWrite.post("otraHoja", { cual: "reportes" });
+    if (!r || !r.ok) throw new Error(r && r.unauthorized ? "tu usuario no tiene permiso" : (r && r.error) || "sin conexión");
+    return r.pestanas.Reportes;
   }
 
   // Devuelve solo mantenimiento, desde DESDE, sin los ya decididos.
@@ -210,7 +164,7 @@
   }
 
   window.SpacioReportes = {
-    SHEET_ID: SHEET_ID, DESDE: DESDE,
+    DESDE: DESDE,
     sync: sync, pending: pending, decide: decide, undecide: undecide,
     needsSync: needsSync, lastSync: lastSync, get: get, decidedCount: decidedCount,
     sheetRow: sheetRow, orderIdOf: orderIdOf, refOf: refOf, cleanComment: cleanComment,
