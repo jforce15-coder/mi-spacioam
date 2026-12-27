@@ -304,7 +304,7 @@ function ContaCalendario({ lang }) {
 
 /* Los movimientos que difieren entre lo guardado y el banco: tres a la vista y el resto al tocar. */
 function ContaDiferencias({ d, tr }) {
-  const todos = d.faltan.map(r => [r, tr("falta", "missing")]).concat(d.sobran.map(r => [r, tr("no está en el banco", "not in the bank")]));
+  const todos = d.faltan.map(r => [r, (d.repetidas || []).indexOf(r) >= 0 ? tr("el banco la trae más veces", "the bank lists it more times") : tr("falta", "missing")]).concat(d.sobran.map(r => [r, tr("no está en el banco", "not in the bank")]));
   const fila = ([r, que], i) => <span key={i} style={{ display: "block", marginTop: 4, fontSize: 11.5, overflowWrap: "anywhere" }}>{contaBIDate(r.date)} · {r.desc} · {contaMoney(r.debit || r.credit, (window.SpacioConta.accountById(d.accId) || {}).currency)} · {que}</span>;
   return (
     <React.Fragment>

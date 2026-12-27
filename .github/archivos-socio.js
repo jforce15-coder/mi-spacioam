@@ -96,6 +96,10 @@ function caja() {
 { const c = caja();
   ['deposito', 'retencion', 'soporte'].forEach(k => ok(c.sube('admin', { kind: k, property_name: '=1+1', mes: '-x', orderId: '+a', multiple: true }).ok, 'el administrador sube ' + k));
   ok(c.sube('admin', { kind: 'estado-cuenta', scope: 'conta', account: 'op-gtq', property_name: '' }).ok && c.sube('admin', { kind: 'contrato', mes: 'Contrato', property_name: RUE }).ok, 'el administrador sube estados de cuenta y contratos');
+  { const g = caja(), op = b => Object.assign({ kind: 'opex', scope: 'conta', owner: '', property_name: '', multiple: true }, b), r1 = g.sube('admin', op()), r2 = g.sube('admin', op({ fileName: 'recibo.jpg', mimeType: 'image/jpeg' })), r3 = g.sube('admin', op());
+    igual([r1.ok, r1.fileName, r1.folder, r2.fileName, r3.fileName], [true, 'Gasto operativo - 2026-10.pdf', '2026-10', 'Gasto operativo - 2026-10.jpg', 'Gasto operativo - 2026-10 (2).pdf'], 'el administrador adjunta el archivo de un gasto operativo, y ninguno pisa a otro');
+    ok(Object.keys(g.drive).every(k => /\/Gastos operativos\/2026-10\//.test(k)) && g.filas('Archivos cargados').every(x => x.tipo === 'opex' && !x.owner && !x.property_name && x.url), 'queda en su carpeta y en el registro, sin propiedad ni socio');
+    ok(['ana', 'ayuda', 'conta', 'hola', ''].every(q => !g.sube(q, op()).ok) && !g.sube('admin', op({ mes: 'x' })).ok && !g.sube('admin', op({ fileName: 'x.html', mimeType: 'text/html' })).ok && Object.keys(g.drive).length === 3, 'nadie más puede, y sin su mes o si no es PDF ni imagen tampoco'); }
   const f = c.filas('Archivos cargados')[0]; igual([f.property_name, f.mes, f.orderId], ['=1+1', '-x', '+a'], 'el registro guarda cada texto tal cual');
   c.sube('admin', { property_name: '=1+1', owner: '@o' }); c.sube('admin', { property_name: '=1+1', owner: '@o' });
   c.api('admin', 'saveSetupRaw', { property_id: 'a1', values: { property_id: 'a1', Nota: '=1+1', SPACIOAMFEE: '25%', property_name: RUE } }); const s = c.filas('SETUP')[0];
@@ -116,4 +120,18 @@ function caja() {
   c.api('admin', 'writeRows', { tab: 'Facturas', rows: [{ id: 'f1', contraparte: '=1+1', total: 10, nota: '-' }] }); c.api('admin', 'writeRows', { tab: 'Facturas', rows: [{ id: 'f1', total: 12 }, { id: 'f2', contraparte: '+z', total: -3 }] });
   igual(c.filas('Facturas').map(r => [r.contraparte, r.total, r.nota]), [['=1+1', 12, '-'], ['+z', -3, '']], 'facturas, contratos y long term: también al volver a escribir las que ya estaban');
   igual(c.formulas, [], 'ningún texto entra como fórmula'); }
-process.exit(fallo);
+/* 4 · el formulario de Contabilidad: dice la verdad si el archivo no se guardó */
+(async () => {
+  const js = fs.readFileSync(path.join(DIR, '..', 'conta-pl.jsx'), 'utf8'), cuerpo = js.match(/const submit = async \(\) => \{([\s\S]*?)\n    \};\n/)[1];
+  const envia = async (subir, file) => { const g = { agregados: [], aviso: '', limpio: false }, set = k => v => { g[k] = v; };
+    global.window = { SpacioFiles: { upload: subir } };
+    await new (Object.getPrototypeOf(async () => {}).constructor)('monto', 'concepto', 'kind', 'ym', 'cur', 'file', 'inputRef', 'OX', 'reload', 'tr', 'setBusy', 'setAviso', 'setConcepto', 'setMonto', 'setFile', cuerpo)('100', 'Oficina', 'opex', '2026-10', 'GTQ', file, { current: null }, { add: r => g.agregados.push(r) }, () => {}, es => es, set('ocupado'), set('aviso'), () => { g.limpio = true; }, () => {}, () => {});
+    return g; };
+  const c = caja(), pdf = { name: 'recibo.pdf', type: 'application/pdf' }, real = async p => { const r = c.sube('admin', { kind: p.kind, scope: p.scope, owner: '', property_name: p.property_name, mes: p.ym, multiple: p.multiple, fileName: p.file.name, mimeType: p.file.type }); return r.ok ? { ok: true, url: r.url } : { ok: false, error: r.error }; };
+  let g = await envia(real, pdf); ok(g.agregados.length === 1 && /^https:/.test(g.agregados[0].fileUrl || '') && g.agregados[0].fileName === 'recibo.pdf' && !g.aviso && g.limpio, 'el gasto queda con su archivo');
+  for (const [que, f] of [['el servidor no lo recibe', async () => ({ ok: false, error: 'backend' })], ['no hay conexión', async () => { throw new Error('red'); }], ['responde sin dirección', async () => ({ ok: true, url: '' })]]) {
+    g = await envia(f, pdf); ok(!g.agregados.length && /no se guardó/.test(g.aviso) && !g.limpio && g.ocupado === false, que + ': lo dice, no agrega nada y deja lo escrito para reintentar'); }
+  g = await envia(real, { name: 'x.html', type: 'text/html' }); ok(!g.agregados.length && /PDF o una imagen/.test(g.aviso), 'si no es PDF ni imagen, dice por qué');
+  g = await envia(real, null); ok(g.agregados.length === 1 && !g.agregados[0].fileUrl && !g.aviso, 'sin archivo, se agrega como siempre');
+  process.exit(fallo);
+})();

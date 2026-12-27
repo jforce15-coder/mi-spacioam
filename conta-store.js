@@ -87,11 +87,14 @@
   }
   const movimiento = r => [r.date, String(r.doc == null ? "" : r.doc).trim().replace(/^0+(?=.)/, "")].concat([r.debit, r.credit, r.saldo].map(n => (+n || 0).toFixed(2))).join("|");
   const clasificado = r => [movimiento(r), r.tag || "", r.category || "", r.factura || ""].join("|");
+  /* Sin documento ni saldo no hay cómo saber que dos filas iguales sean la misma: cada una cuenta (la segunda lleva «#2»). */
+  const sinSenas = r => !String(r.doc == null ? "" : r.doc).trim() && !+r.saldo;
+  function numerar(filas, clave) { const n = {}; return (filas || []).map(r => { const k = clave(r); if (!sinSenas(r)) return k; n[k] = (n[k] || 0) + 1; return n[k] > 1 ? k + "#" + n[k] : k; }); }
   // ¿esta copia dice algo distinto de la pestaña Contabilidad? Sin la hoja leída, sí.
   function difiere(s) {
     if (!s) return false;
     if (!window.SpacioData || !window.SpacioData.conta) return true;
-    const juego = st => [...new Set(((st && st.rows) || []).map(clasificado))].sort().join("\n");
+    const juego = st => [...new Set(numerar(st && st.rows, clasificado))].sort().join("\n");
     return juego(s) !== juego(backendStatement(s.ym, s.accId));
   }
   function clavesViejas() {
@@ -100,7 +103,7 @@
   }
   /* Qué movimientos y qué etiquetas cambian entre dos juegos de filas: [{ aqui, hoja }] */
   function comparar(aqui, hoja) {
-    const h = {}, m = {}; (hoja || []).forEach(r => { h[movimiento(r)] = r; }); (aqui || []).forEach(r => { m[movimiento(r)] = r; });
+    const h = {}, m = {}; numerar(hoja, movimiento).forEach((k, i) => { h[k] = hoja[i]; }); numerar(aqui, movimiento).forEach((k, i) => { m[k] = aqui[i]; });
     return Object.keys(Object.assign({}, h, m)).filter(x => !h[x] || !m[x] || clasificado(h[x]) !== clasificado(m[x])).map(x => ({ aqui: m[x] || null, hoja: h[x] || null }));
   }
   // las copias que esperan que la persona elija, con lo que cambia: [{ clave, ym, accId, cambios: [{ aqui, hoja }], borrado }]. La que ya eligió y va en camino a la hoja no sale.
@@ -132,23 +135,28 @@
     return arma(otra[3].length === 2 ? "20" + otra[3] : otra[3], mesPrimero ? a : b, mesPrimero ? b : a);
   }
   /* Empareja lo guardado con el banco. iguales: [{ m, b }], el mismo movimiento (un saldo vacío no es diferencia). faltan y sobran:
-     los demás. de: por cada movimiento del banco, de cuáles de aquí toma etiqueta, categoría y factura. */
+     los demás. de: por cada movimiento del banco, de cuáles de aquí toma etiqueta, categoría y factura. Sin documento, solo es el
+     mismo si además dice lo mismo. repetidas: de lo que falta, lo que el banco trae más veces de las que está aquí. */
   function parear(aqui, banco, ym) {
-    const sinSaldo = r => movimiento(Object.assign({}, r, { date: fechaIgual(r.date, ym), saldo: 0 })), saldo = r => (+r.saldo || 0).toFixed(2), vacio = r => !+r.saldo;
+    const texto = v => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const sinSaldo = r => movimiento(Object.assign({}, r, { date: fechaIgual(r.date, ym), saldo: 0 })) + (String(r.doc == null ? "" : r.doc).trim() ? "" : "|" + texto(r.desc)), saldo = r => (+r.saldo || 0).toFixed(2), vacio = r => !+r.saldo;
+    const veces = new Map(), usos = m => iguales.filter(x => x.m === m).length;   // cuántas filas iguales de aquí representa cada una
     const grupos = (filas, juntar) => { const g = new Map(); filas.forEach(r => { const k = sinSaldo(r), l = g.get(k) || []; if (!g.has(k)) g.set(k, l);
-      const i = juntar ? l.findIndex(x => saldo(x) === saldo(r)) : -1; if (i < 0) l.push(r); else l[i] = Object.assign({}, r, clasificacion([r, l[i]])); }); return g; };
-    const A = grupos(aqui || [], true), B = grupos(banco || []), iguales = [], faltan = [], sobran = [], de = new Map();
+      const i = juntar && !sinSenas(r) ? l.findIndex(x => saldo(x) === saldo(r)) : -1; if (i < 0) return l.push(r);
+      const junta = Object.assign({}, r, clasificacion([r, l[i]])); veces.set(junta, (veces.get(l[i]) || 1) + 1); l[i] = junta; }); return g; };
+    const iguales = [], faltan = [], sobran = [], repetidas = [], de = new Map(), A = grupos(aqui || [], true), B = grupos(banco || []);
     B.forEach((bs, k) => {
       let ms = A.get(k) || []; A.delete(k); const libres = [];
       const junta = (m, b) => { iguales.push({ m, b }); de.set(b, [m]); ms = ms.filter(x => x !== m); };
-      bs.forEach(b => { const m = ms.find(x => saldo(x) === saldo(b)) || iguales.map(x => x.m).find(x => sinSaldo(x) === k && saldo(x) === saldo(b)); if (m) junta(m, b); else libres.push(b); });
+      bs.forEach(b => { const m = ms.find(x => saldo(x) === saldo(b)) || iguales.map(x => x.m).find(x => sinSaldo(x) === k && saldo(x) === saldo(b) && usos(x) < (veces.get(x) || 1)); if (m) junta(m, b); else libres.push(b); });
       if (bs.length === 1 && libres.length) { const m = ms.find(x => vacio(x) || vacio(bs[0])); if (m) { junta(m, bs[0]); libres.pop(); } }
       else if (libres.length && ms.length === libres.length && ms.every((m, i) => vacio(m) || vacio(libres[i]))) { const orden = ms.slice(); libres.splice(0).forEach((b, i) => junta(orden[i], b)); }
       if (bs.length === 1 && ms.length) de.set(bs[0], (de.get(bs[0]) || []).concat(ms));
+      repetidas.push(...libres.filter(b => iguales.some(x => bs.indexOf(x.b) >= 0 && saldo(x.b) === saldo(b))));
       faltan.push(...libres); sobran.push(...ms);
     });
     A.forEach(ms => sobran.push(...ms));
-    return { iguales, faltan, sobran, de };
+    return { iguales, faltan, sobran, repetidas, de };
   }
   // la primera que trae etiqueta o categoría manda; la factura, la primera que haya
   function clasificacion(ms) {
@@ -173,7 +181,7 @@
     p.de.forEach((ms, b) => { const c = clasificacion(ms); ms.forEach(m => queda.set(m, c)); });
     const pierde = campos => sobran.filter(m => campos.some(k => m[k] && (queda.get(m) || {})[k] !== m[k])).length;
     const casi = (n, de) => n >= 3 && n >= de * 0.8;
-    return { ym, accId, faltan, sobran, etiquetas, marca, agrega, quita, cambia, conEtiqueta: pierde(["tag", "category"]), conFactura: pierde(["factura"]),
+    return { ym, accId, faltan, sobran, repetidas: p.repetidas, etiquetas, marca, agrega, quita, cambia, conEtiqueta: pierde(["tag", "category"]), conFactura: pierde(["factura"]),
       formato: casi(agrega, L.rows.length) && casi(quita, aqui.rows.length), elegido: (leer(ELEGIDO) || {})[key(ym, accId)] === marca };
   }
   function bancoDistintos() {
@@ -208,9 +216,11 @@
     // DEDUPE: versiones viejas del Apps Script acumulaban filas en vez de
     // reemplazarlas. Mismo movimiento (fecha|doc|desc|debe|haber|saldo) → se
     // queda la ÚLTIMA escritura, salvo que pierda un tag que otra sí tenía.
-    const seen = {}; const uniq = [];
+    // Si se repite dentro de la misma escritura (mismo savedAt), son dos.
+    const seen = {}, veces = {}; const uniq = [];
     rs.forEach(r => {
-      const k = [r.date, r.doc, r.desc, r.debit, r.credit, r.saldo].join("|");
+      let k = [r.date, r.doc, r.desc, r.debit, r.credit, r.saldo].join("|");
+      if (r.savedAt) { const v = k + "|" + r.savedAt; veces[v] = (veces[v] || 0) + 1; k += "#" + veces[v]; } else k += "#1";
       if (seen[k] == null) { seen[k] = uniq.length; uniq.push(r); }
       else { const prev = uniq[seen[k]]; if (!(prev.tag && !r.tag)) uniq[seen[k]] = r; else if (!prev.factura && r.factura) prev.factura = r.factura; }
     });

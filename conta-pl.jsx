@@ -570,6 +570,7 @@
     const [cur, setCur] = useState("GTQ");
     const [file, setFile] = useState(null);
     const [busy, setBusy] = useState(false);
+    const [aviso, setAviso] = useState("");
     const inputRef = React.useRef(null);
     const [open, setOpen] = useState(false);
     const OX = window.SpacioContaOpex;
@@ -577,14 +578,19 @@
     const submit = async () => {
       const n = parseFloat(String(monto).replace(/[^0-9.\-]/g, ""));
       if (!concepto.trim() || !n) return;
-      setBusy(true);
+      setBusy(true); setAviso("");
       const rec = { kind, ym, concepto: concepto.trim(), monto: n, currency: cur };
-      try {
-        if (file && window.SpacioFiles && window.SpacioFiles.upload) {
-          const up = await window.SpacioFiles.upload({ kind: "opex", scope: "conta", property_name: "", ym, file, multiple: true });
-          if (up && up.url) { rec.fileUrl = up.url; rec.fileName = file.name; }
+      if (file) {   // primero el archivo: si no se guarda, nada se agrega y lo escrito sigue ahí para reintentar
+        let up = null;
+        try { up = await window.SpacioFiles.upload({ kind: "opex", scope: "conta", property_name: "", ym, file, multiple: true }); } catch (e) {}
+        if (!up || !up.ok || !up.url) {
+          setBusy(false);
+          setAviso(/PDF/.test((up && up.error) || "") ? tr("No se guardó: el archivo tiene que ser un PDF o una imagen.", "Not saved: the file must be a PDF or an image.")
+            : tr("El archivo no se guardó, así que tampoco agregamos el registro. Intenta otra vez o quita el archivo para agregarlo sin él.", "The file wasn't saved, so we didn't add the entry. Try again, or remove the file to add it without it."));
+          return;
         }
-      } catch (e) {}
+        rec.fileUrl = up.url; rec.fileName = file.name;
+      }
       OX.add(rec);
       setConcepto(""); setMonto(""); setFile(null); setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
@@ -625,13 +631,15 @@
           <Segmented size="sm" value={cur} onChange={setCur} options={[{ value: "GTQ", label: "GTQ" }, { value: "USD", label: "USD" }]} />
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", border: "1px solid var(--warm-grey)", borderRadius: 10, padding: "9px 12px", fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.04em", color: file ? "var(--ink)" : "var(--fg-muted)", background: "var(--alabaster)" }}>
             <Icon name="paperclip" size={14} stroke="currentColor" />{file ? (file.name.length > 14 ? file.name.slice(0, 12) + "…" : file.name) : tr("Adjuntar", "Attach")}
-            <input ref={inputRef} type="file" accept="application/pdf,image/*" style={{ display: "none" }} onChange={e => setFile(e.target.files[0] || null)} />
+            <input ref={inputRef} type="file" accept="application/pdf,image/*" style={{ display: "none" }} onChange={e => { setAviso(""); setFile(e.target.files[0] || null); }} />
           </label>
+          {file && !busy && <button onClick={() => { setFile(null); setAviso(""); if (inputRef.current) inputRef.current.value = ""; }} title={tr("Quitar el archivo", "Remove the file")} aria-label={tr("Quitar el archivo", "Remove the file")} style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--fg-muted)", display: "inline-flex", padding: 10 }}><Icon name="x" size={14} stroke="currentColor" /></button>}
           <button onClick={submit} disabled={busy || !concepto.trim() || !monto} className="sa-file-btn dark" style={{ opacity: (busy || !concepto.trim() || !monto) ? 0.5 : 1 }}>
             {busy ? <span className="sa-spin" style={{ width: 13, height: 13, border: "2px solid rgba(250,250,250,0.5)", borderTopColor: "var(--alabaster)", borderRadius: "50%", display: "inline-block" }} /> : <Icon name="plus" size={15} stroke="currentColor" />}
             {tr("Agregar", "Add")}
           </button>
         </div>
+        {aviso && <p role="alert" style={{ margin: "10px 0 0", fontFamily: "var(--sans)", fontSize: 12, lineHeight: 1.5, color: "var(--attention-text)" }}>{aviso}</p>}
         </div>}
       </div>
     );

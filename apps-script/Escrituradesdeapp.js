@@ -810,28 +810,31 @@ function sa_pushResumenToConsolidado(ss) {
 //    - Reemplaza el archivo anterior del mismo periodo (no duplica).
 //    - Registra/actualiza una fila en SA_FILES_TAB para alimentar las alertas.
 function sa_uploadFile(ss, body) {
-  var kind = (body.kind === "deposito") ? "deposito" : (body.kind === "retencion") ? "retencion" : (body.kind === "soporte") ? "soporte" : (body.kind === "estado-cuenta") ? "estado-cuenta" : (body.kind === "contrato") ? "contrato" : (body.kind === "longterm") ? "longterm" : "factura";
+  var kind = (body.kind === "deposito") ? "deposito" : (body.kind === "retencion") ? "retencion" : (body.kind === "soporte") ? "soporte" : (body.kind === "estado-cuenta") ? "estado-cuenta" : (body.kind === "contrato") ? "contrato" : (body.kind === "longterm") ? "longterm" : (body.kind === "opex") ? "opex" : "factura";
   var scope = (body.scope === "owner") ? "owner" : "property";
   var owner = String(body.owner || "").trim();
   var prop = String(body.property_name || "").trim();
   var account = String(body.account || "").trim();
   var mes = String(body.mes || "").trim();           // "2026-05"
   if (!body.dataBase64) return { ok: false, error: "no file data" };
-  if (kind !== "estado-cuenta") {
+  if (kind === "opex") {   // de un gasto operativo u otro ingreso de Contabilidad: es de la empresa, solo lleva mes
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return { ok: false, error: "el mes va como 2026-05" };
+    scope = "property"; owner = prop = "";
+  } else if (kind !== "estado-cuenta") {
     if (scope === "owner" && !owner) return { ok: false, error: "owner requerido" };
     if (scope === "property" && !prop) return { ok: false, error: "property requerida" };
   } else if (!account) { return { ok: false, error: "account requerida" }; }
 
   // carpetas
   var root = sa_rootFolder();
-  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : SA_DRIVE_SUPPORT;
+  var folderName = kind === "factura" ? SA_DRIVE_INVOICES : kind === "deposito" ? SA_DRIVE_DEPOSITS : kind === "retencion" ? SA_DRIVE_RETENCION : kind === "estado-cuenta" ? "Estados de cuenta" : kind === "contrato" ? "Contratos" : kind === "longterm" ? "Depositos long term" : kind === "opex" ? "Gastos operativos" : SA_DRIVE_SUPPORT;
   var kindFolder = sa_getFolder(root, folderName);
-  var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : (scope === "owner" ? ("Socio - " + owner) : prop);
+  var subName = kind === "estado-cuenta" ? ("Cuenta " + account) : kind === "opex" ? mes : (scope === "owner" ? ("Socio - " + owner) : prop);
   var sub = sa_getFolder(kindFolder, sa_safeName(subName));
 
   // blob
   var ext = sa_extFromName(body.fileName) || sa_extFromMime(body.mimeType) || "bin";
-  var baseLabel = kind === "estado-cuenta" ? account : (scope === "owner" ? owner : prop);
+  var baseLabel = kind === "estado-cuenta" ? account : kind === "opex" ? "Gasto operativo" : (scope === "owner" ? owner : prop);
   var fileName = sa_safeName(baseLabel + " - " + mes) + "." + ext;
   var bytes = Utilities.base64Decode(body.dataBase64);
 

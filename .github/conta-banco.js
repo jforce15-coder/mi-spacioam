@@ -277,6 +277,22 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     x = await W(banco, banco.map((r, i) => mov(i + 1, mia({ doc: 'X' + i })))); d = D(x); const antes = tagsDe(q);
     ok(d && d.formato && !(await usa(x)) && igual(tagsDe(q), antes) && !x.pedidos.some(p => p[0] === 'writeConta'), 'casi todo falta y sobra: se dice que parece un cambio de formato y no se reemplaza nada');
     x = await W(banco, banco.map((r, i) => mov(i + 1, mia({ saldo: 5 + i })))); d = D(x); ok(d && !d.formato && d.cambia === 5 && !d.quita, 'si solo cambió el saldo de todos, sí se puede usar la del banco: nada se pierde');
+    /* sin documento, el mismo movimiento es el que además dice lo mismo */
+    const sd = (i, o) => mov(i, Object.assign({ doc: '' }, o)); x = await W([sd(1), mov(2), mov(3)], [sd(1, mia({ desc: 'otra cosa' })), mov(2), mov(3)]); d = D(x);
+    ok(d && igual([d.agrega, d.quita, d.conEtiqueta, d.conFactura], [1, 1, 1, 1]) && (await usa(x))[0] === ',,,,1001', 'sin documento y con otra descripción: es otro movimiento, no recibe etiqueta ni factura, y se avisa que se van');
+    x = await W([sd(1, { desc: 'Pago  LUZ, enero.' }), mov(2), mov(3)], [sd(1, mia({ desc: 'pago luz enero', saldo: 0 })), mov(2), mov(3), mov(4)]); d = D(x);
+    ok(d && igual([d.agrega, d.quita], [0, 1]) && (await usa(x))[0] === ',Salario,Mía,F-1,1001', 'sin documento y con la misma descripción, aunque cambien mayúsculas o espacios: conserva lo suyo');
+    x = await W([mov(1), mov(2)], [mov(1, mia({ desc: 'otra cosa' })), mov(2), mov(3)]); ok((await usa(x))[0] === '101,Salario,Mía,F-1,1001', 'con documento la descripción no importa');
+    /* filas iguales */
+    const luz = o => sd(1, Object.assign({ saldo: 0 }, o)), hoja = rows => { const S = x.w.SpacioData; S.conta = datos(q).conta.map((r, i) => Object.assign(r, { savedAt: rows ? rows[i] : 'a' })); return x; }, aqui = () => x.w.SpacioContaStore.getStatement('2026-01', 'op-gtq').rows.length;
+    x = await W([luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(); d = D(x); ok(aqui() === 3 && d && igual([d.faltan.length, d.sobran.length], [0, 1]), 'dos guardados iguales sin documento ni saldo cuentan como dos: si el banco trae uno, se avisa del otro');
+    x = await W([luz(), luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(); ok(D(x) === null, 'y si el banco también trae dos, no hay nada que avisar');
+    x = await W([luz(), mov(2)], [luz(mia()), luz(mia()), mov(2)]); hoja(['a', 'b', 'b']); ok(aqui() === 2 && D(x) === null, 'la misma fila escrita en dos guardados distintos sigue siendo una');
+    for (const [que, hace] of [['sin documento ni saldo', luz], ['con documento y saldo', o => mov(1, o)]]) {
+      x = await W([hace(), hace(), mov(2)], [hace(mia()), mov(2)]); hoja(); d = D(x);
+      ok(d && igual([d.agrega, d.quita, d.cambia, d.repetidas && d.repetidas.length], [1, 0, 0, 1]), 'el banco trae dos filas idénticas y aquí hay una, ' + que + ': se avisa');
+      const r = await usa(x); hoja(); ok(r && r.length === 3 && /Salario,Mía,F-1/.test(r[0]) && aqui() === 3 && D(x) === null, 'y al usar la del banco quedan las dos, sin volver a avisar'); }
+    { const S = x.w.SpacioContaStore, copia2 = { ym: '2026-01', accId: 'op-gtq', rows: [luz(), luz(), mov(2)] }; x = await W([luz(), mov(2)], [luz(), mov(2)]); hoja(); ok(x.w.SpacioContaStore.difiere(copia2) === true && S, 'una copia de este navegador con dos iguales no se da por igual a la hoja que tiene una'); }
     const jsx = leer('conta.jsx'), f = new Function('return ' + jsx.match(/function contaBancoQueCambia\([\s\S]*?\n\}/)[0])(), dice = f({ agrega: 2, quita: 3, cambia: 1, conEtiqueta: 2, conFactura: 1 }, es => es);
     ok(/agrega 2 y quita 3/.test(dice) && /De los que quita, 2 tienen etiqueta y 1 factura/.test(dice) && /Parece un cambio de formato/.test(jsx), 'la confirmación lo dice antes de elegir'); }
   /* El mes de la pestaña Contabilidad, aunque la hoja lo haya vuelto fecha */
