@@ -709,6 +709,43 @@ const ContaUsersCard = ({ lang }) => {
   );
 };
 
+/* Cambia el correo de acceso en el login (30 s de espera). `c.aceptado` es el último que el login aceptó y `c.duda`, el que se pidió
+   sin saber cómo terminó: antes de repetir o de decir que no, se le pregunta de quién es (la misma persona es el mismo user_id).
+   Responde "" si quedó, o "duda" | "forbidden" | "email_taken" | "bad_email" | "session" | "no". */
+const cambiarCorreoLogin = async (antes, nuevo, c, id) => {
+  const igual = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+  const esperar = (p, ms) => Promise.race([p, new Promise(s => setTimeout(() => s({ tarde: true }), ms))]).catch(() => ({ tarde: true }));
+  const esSuyo = async (correo) => {   // true · false · null: el login no contestó
+    if (!id) return null;
+    const r = await esperar(window.SAAuth.profile(correo), 15000), p = r && r.ok && r.profile;
+    return p ? String(p.user_id || "") === id && igual(p.email, correo) : r && (r.error === "no_user" || r.error === "forbidden") ? false : null;   // el propio siempre contesta
+  };
+  const quedo = (correo) => { c.aceptado = correo; c.duda = ""; return ""; };
+  let actual = c.aceptado || antes;
+  if (c.duda) {
+    const ya = await esSuyo(c.duda);
+    if (ya === null) return "duda";
+    if (ya) { actual = c.duda; quedo(actual); }
+  }
+  if (igual(nuevo, actual)) return !c.duda || await esSuyo(actual) ? quedo(actual) : "duda";
+  const r = await esperar(window.SAAuth.setEmail(actual, nuevo), 30000), e = r && r.error;
+  if (r && r.ok) return quedo(nuevo);
+  if (e === "bad_email") return e;
+  if (e === "session" || e === "token") return "session";
+  const suyo = await esSuyo(nuevo);
+  if (suyo) return quedo(nuevo);
+  if (["forbidden", "email_taken", "no_user"].indexOf(e) < 0) c.duda = nuevo;
+  if (e === "email_taken" && suyo === false) return e;
+  if (c.duda || (suyo === null && (id || e !== "no_user"))) return "duda";
+  return e === "forbidden" || e === "email_taken" ? e : "no";
+};
+/* Antes de guardar: solo si cambia el correo con el que entró y puede cambiarlo (un administrador principal). */
+const avisoCorreoPropio = (perfil, actual, nuevo, es) => {
+  const n = String(nuevo || "").trim().toLowerCase(), apps = (perfil && perfil.apps) || {};
+  if (!perfil || !n || n === String(actual || "").trim().toLowerCase() || !Object.keys(apps).some(k => apps[k] === "admin_principal")) return "";
+  return es ? "Con el correo nuevo tendrás que activar Face ID otra vez. Si la conexión se corta al guardar, quizá también debas volver a entrar."
+    : "With the new email you'll need to turn on Face ID again. If the connection drops while saving, you may also have to sign in again.";
+};
 const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const orig = (SpacioData.owners || []).find(o => o.code === owner.code) || owner;
   const [email, setEmail] = useState(owner.email || "");
@@ -720,7 +757,9 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   const [avatar, setAvatar] = useState(owner.avatar || "");
   const photoRef = useRef(null);
   const enviando = useRef(false);
-  const correoNuevo = useRef("");   // el que el login ya aceptó: desde ahí es el actual
+  const login = useRef({ aceptado: "", duda: "" });   // cómo va el cambio de correo en el login: el aceptado es el actual
+  let perfil = null; try { perfil = window.SASesion && window.SASesion.perfilRapido(); } catch (e) {}
+  if (perfil && owner.user_id && perfil.user_id !== owner.user_id) perfil = null;   // solo si es la persona de esta cuenta
   const props = SpacioData.ownerProps(owner);
   const initials = (owner.name || "").split(" ").map(w => w[0]).slice(0, 2).join("");
 
@@ -756,30 +795,31 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
     if (pass && pass.length < 8) { setErr(t("acc_pass_short")); return; }
     setErr("");
     /* Aquí se cambian el correo de acceso y la contraseña, y los dos son del login: basta su respuesta (30 s de espera). */
-    const actual = correoNuevo.current || (owner.email || "").trim(), nuevo = email.trim();
-    if (nuevo.toLowerCase() !== actual.toLowerCase()) {
-      let r = null;
+    const c = login.current, antes = (owner.email || "").trim(), nuevo = email.trim();
+    if (c.duda || nuevo.toLowerCase() !== (c.aceptado || antes).toLowerCase()) {
       enviando.current = true;
-      try { r = await Promise.race([window.SAAuth.setEmail(actual, nuevo), new Promise(s => setTimeout(() => s({ tarde: true }), 30000))]); } catch (e) {}
+      const mal = await cambiarCorreoLogin(antes, nuevo, c, String(owner.user_id || (perfil && perfil.user_id) || ""));
       enviando.current = false;
-      if (!(r && r.ok)) {
+      if (mal) {
         const es = lang === "es";
-        setEmail(actual);
-        setErr(r && r.error === "forbidden" ? (es ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
-          : r && r.tarde ? (es ? "Tardó demasiado y no sabemos si el correo cambió. Vuelve a abrir Mi antes de intentarlo de nuevo." : "It took too long and we don't know if the email changed. Reopen Mi before trying again.")
-          : (es ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again."));
+        if (mal !== "duda") setEmail(c.aceptado || antes);
+        setErr(mal === "duda" ? (es ? "No sabemos si el correo ya cambió. Espera un momento y toca Guardar cambios otra vez; si sigue igual, vuelve a abrir Mi." : "We don't know if the email changed yet. Wait a moment and tap Save changes again; if it stays the same, reopen Mi.")
+          : mal === "forbidden" ? (es ? "El correo de acceso lo cambia un administrador. Pídeselo a Spacio AM." : "An administrator changes the sign-in email. Please ask Spacio AM.")
+          : mal === "email_taken" ? (es ? "Ese correo ya está en uso por otra persona." : "Someone else already uses that email.")
+          : mal === "session" ? (es ? "Tu sesión terminó. Vuelve a entrar a Mi y revisa tu correo." : "Your session ended. Sign in to Mi again and check your email.")
+          : mal === "bad_email" ? t("acc_invalid_email")
+          : (es ? "No se pudo cambiar el correo. Vuelve a entrar a Mi e intenta de nuevo." : "Couldn't change the email. Sign in to Mi again and retry."));
         return;
       }
-      correoNuevo.current = nuevo;
-      onUpdate && onUpdate(Object.assign({}, owner, { email: nuevo }));
     }
+    if (nuevo.toLowerCase() !== antes.toLowerCase()) onUpdate && onUpdate(Object.assign({}, owner, { email: nuevo }));
     /* La contraseña es la del login unificado: la cambia el servidor del login (comprueba la actual).
        Ya no se guarda en este navegador ni en la hoja SETUP. */
     if (pass) {
       if (!window.SAAuth) { setErr(t("acc_pass_fail")); return; }
       let correo = owner.email || "";
       try { const pr = window.SASesion && window.SASesion.perfilRapido(); if (pr && pr.email) correo = pr.email; } catch (e) {}
-      if (correoNuevo.current) correo = correoNuevo.current;
+      if (c.aceptado) correo = c.aceptado;
       const nueva = pass, clave = passCur;
       window.SAAuth.setPassword(correo, clave, nueva).then((r) => {
         if (r && r.ok) { setPass(""); setPassCur(""); setSaved(true); setTimeout(() => setSaved(false), 2600); }
@@ -789,7 +829,7 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
   };
   const reset = () => {
     SpacioProfile.reset(owner.code);
-    const correo = correoNuevo.current || orig.email || "";
+    const correo = login.current.aceptado || orig.email || "";
     setEmail(correo); setPass(""); setPassCur(""); setErr(""); setSaved(false);
     onUpdate && onUpdate(Object.assign({}, owner, { name: orig.name, email: correo, secondaryEmail: orig.secondaryEmail }));
   };
@@ -815,8 +855,8 @@ const AccountSection = ({ owner, lang, t, onUpdate }) => {
                 </div>
               </div>
             </div>
-            <AccountField label={lang === "es" ? "Nombre" : "Name"} value={owner.name || ""} readOnly />
-            <AccountField label={t("acc_email")} hint={t("acc_email_hint")} value={email} onChange={setEmail} type="email" placeholder="tu@correo.com" />
+            <AccountField label={lang === "es" ? "Nombre" : "Name"} value={(perfil && perfil.nombre) || owner.name || ""} readOnly />
+            <AccountField label={t("acc_email")} hint={avisoCorreoPropio(perfil, login.current.aceptado || owner.email, email, lang === "es") || t("acc_email_hint")} value={email} onChange={setEmail} type="email" placeholder="tu@correo.com" />
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <AccountField label={t("acc_secondary")} hint={t("acc_secondary_hint")} value={secondary || "—"} readOnly />
             </div>
