@@ -256,7 +256,32 @@ const mias = mem => Object.keys(mem).filter(k => /^sa-(conta|fact|lt|rows)-/.tes
     ok(await e.w.SpacioContaStore.usarBanco('2026-01', 'op-gtq') && !D(e).faltan.length && !D(e).sobran.length && igual(tagsDe(q), ['Salario', banco[1].tag, banco[2].tag]), '«Usar la del banco»: entran los que faltaban, sale el que sobraba y la etiqueta puesta a mano se queda');
     pon([Object.assign(fila(0), { tag: 'Salario', factura: 'F-1' }), fila(1), Object.assign(fila(2), {})]); const g = await abrir({}, q); ok(D(g) && !D(g).faltan.length && !D(g).sobran.length && D(g).etiquetas === 1, 'si solo cambia una etiqueta, lo dice aparte');
     ok(await g.w.SpacioContaStore.usarBanco('2026-01', 'op-gtq') && tagsDe(q)[0] === banco[0].tag && datos(q).conta[0].factura === 'F-1', 'y al elegir la del banco conserva la factura');
-    const jsx = leer('conta.jsx'); ok(/<ContaDiferencias d=\{d\}/.test(jsx) && /\{isAdmin && <button[^\n]*dejarGuardado/.test(jsx) && /\{isAdmin && <button[^\n]*usarBanco\(d\)/.test(jsx) && /\{isAdmin && boton\(tr\("Usar la del banco"/.test(jsx), 'en la pantalla: el aviso lo ven los dos y los botones, solo el administrador'); }
+    const jsx = leer('conta.jsx'); ok(/<ContaDiferencias d=\{d\}/.test(jsx) && /\{isAdmin && <button[^\n]*dejarGuardado/.test(jsx) && /\{isAdmin && !d\.formato && <button[^\n]*usarBanco\(d\)/.test(jsx) && /\{isAdmin && !d\.formato && boton\(tr\("Usar la del banco"/.test(jsx), 'en la pantalla: el aviso lo ven los dos y los botones, solo el administrador'); }
+
+  /* Usar la del banco no borra lo clasificado. Banco inventado: el servidor da el mes y la prueba le pone más movimientos */
+  { const q = servidor(), W = async (rows, mios, borra) => { q.conta.Contabilidad.length = 1; q.api({ action: 'writeConta', session: 'juan', ym: '2026-01', account: 'op-gtq', currency: 'GTQ', rows: mios.map(r => Object.assign({}, r, { categoria: r.category })) });
+      const x = await abrir({}, q); Object.assign(x.w.SpacioContaLive.getStatement('2026-01', 'op-gtq'), { rows }); return x; };
+    const mov = (i, o) => Object.assign({ date: '2026-01-' + String(i).padStart(2, '0'), doc: '10' + i, desc: 'prueba ' + i, debit: i * 10, credit: 0, saldo: 1000 + i, tt: 'ND', tag: '', category: '', factura: '', source: null }, o);
+    const mia = o => Object.assign({ tag: 'Salario', category: 'Mía', factura: 'F-1' }, o), D = x => x.w.SpacioContaStore.bancoDistinto('2026-01', 'op-gtq'), usa = async x => { const r = await x.w.SpacioContaStore.usarBanco('2026-01', 'op-gtq'); return r && datos(q).conta.map(f => [f.doc, f.tag, f.category, f.factura, f.saldo].join()); };
+    const banco = [1, 2, 3, 4, 5].map(i => mov(i));
+    let x = await W(banco, [mov(1, mia({ saldo: 5 })), mov(2, mia({ saldo: 0, factura: 'F-2' })), mov(3), mov(9, mia({ factura: 'F-9' })), mov(8, { tag: 'Salario' })]), d = D(x);
+    ok(d && igual([d.agrega, d.quita, d.cambia, d.conEtiqueta, d.conFactura, d.formato], [2, 2, 1, 2, 1, false]), 'antes de usar la del banco se sabe qué entra, qué sale y cuántos de los que salen tienen etiqueta o factura');
+    ok(igual(await usa(x), ['101,Salario,Mía,F-1,1001', '102,Salario,Mía,F-2,1002', '103,,,,1003', '104,,,,1004', '105,,,,1005']), 'usar la del banco: con otro saldo o sin saldo, la etiqueta, la categoría y la factura pasan al movimiento del banco');
+    for (const [que, fecha] of [['«5/1/2026»', i => i + '/1/2026'], ['«1/5/2026»', i => '1/' + i + '/2026'], ['«05-01-2026»', i => '0' + i + '-01-2026']]) {
+      x = await W(banco, [1, 2, 3, 4].map(i => mov(i, mia({ date: fecha(i), factura: 'F-' + i })))); d = D(x);
+      ok(d && d.faltan.length === 1 && !d.sobran.length && igual((await usa(x) || []).slice(0, 4), [1, 2, 3, 4].map(i => '10' + i + ',Salario,Mía,F-' + i + ',' + (1000 + i))), 'fecha escrita ' + que + ': no es diferencia y no se pierde nada'); }
+    x = await W(banco, banco.map((r, i) => mov(i + 1, { date: (i + 1) + '/1/2026', saldo: 0 }))); ok(D(x) === null, 'saldo vacío y fecha escrita distinto: el mes es igual al banco y no avisa');
+    x = await W([mov(1), mov(1, { saldo: 7 }), mov(2), mov(3)], [mov(1, mia({ saldo: 5 })), mov(2), mov(3)]); d = D(x); ok(d && igual([d.agrega, d.quita, d.conEtiqueta, d.conFactura], [2, 1, 1, 1]) && !(await usa(x)).some(f => /F-1/.test(f)), 'si coincide con dos del banco no se adivina: cuenta entre los que se quitan');
+    x = await W([mov(1), mov(2)], [mov(1, { factura: 'F-1' }), mov(1, mia({ saldo: 5, factura: '' }))]); d = D(x); ok(d && igual([d.quita, d.conEtiqueta, d.conFactura], [1, 0, 0]) && (await usa(x))[0] === '101,Salario,Mía,F-1,1001', 'dos guardados del mismo movimiento: el del banco queda con la etiqueta de uno y la factura del otro');
+    x = await W([mov(1, { tag: 'Otro', source: 'sheet' }), mov(2)], [mov(1)]); ok((await usa(x))[0].startsWith('101,Otro'), 'si aquí no tenía etiqueta, queda la del banco');
+    x = await W(banco, banco.map((r, i) => mov(i + 1, mia({ doc: 'X' + i })))); d = D(x); const antes = tagsDe(q);
+    ok(d && d.formato && !(await usa(x)) && igual(tagsDe(q), antes) && !x.pedidos.some(p => p[0] === 'writeConta'), 'casi todo falta y sobra: se dice que parece un cambio de formato y no se reemplaza nada');
+    x = await W(banco, banco.map((r, i) => mov(i + 1, mia({ saldo: 5 + i })))); d = D(x); ok(d && !d.formato && d.cambia === 5 && !d.quita, 'si solo cambió el saldo de todos, sí se puede usar la del banco: nada se pierde');
+    const jsx = leer('conta.jsx'), f = new Function('return ' + jsx.match(/function contaBancoQueCambia\([\s\S]*?\n\}/)[0])(), dice = f({ agrega: 2, quita: 3, cambia: 1, conEtiqueta: 2, conFactura: 1 }, es => es);
+    ok(/agrega 2 y quita 3/.test(dice) && /De los que quita, 2 tienen etiqueta y 1 factura/.test(dice) && /Parece un cambio de formato/.test(jsx), 'la confirmación lo dice antes de elegir'); }
+  /* El mes de la pestaña Contabilidad, aunque la hoja lo haya vuelto fecha */
+  { const f = new Function('return ' + leer('sheets.js').match(/function mesConta\(v\) \{[\s\S]*?\n  \}/)[0])();
+    ok(igual(['2026-01', '1/1/2026', '1/2/2026', '2/1/2026', '01/12/2026', '2026-03-01', '2026-3', '', 'enero', '15/7/2026'].map(f), ['2026-01', '2026-01', '2026-02', '2026-02', '2026-12', '2026-03', '2026-03', '', 'enero', '15/7/2026']) && /ym: mesConta\(/.test(leer('sheets.js')), 'el mes que llega como fecha («1/1/2026») se reconoce; lo que no es un mes queda igual'); }
 
   /* La hoja cambió desde que se abrió */
   { const q = servidor(), m1 = {}, a = await abrir(m1, q), b = await abrir({}, q); editar(a, 0, 'Salario'); await espera(); editar(b, 1, 'IMPUESTOS'); await espera();

@@ -118,21 +118,63 @@
 
   /* ---- lo guardado frente al mes del banco (conta-live2026.js) ----
      Lo guardado es lo que se ve. Si el banco dice otra cosa se avisa y la persona elige; nada se reemplaza solo.
-     → { ym, accId, faltan: [del banco], sobran: [de lo guardado], etiquetas: n, elegido } o null si son iguales.
+     → { ym, accId, faltan: [del banco], sobran: [de lo guardado], etiquetas: n, elegido, agrega, quita, cambia, conEtiqueta,
+     conFactura, formato } o null si son iguales. formato: casi todo falta y sobra, así que lo que cambió es cómo está escrito.
      elegido: el administrador ya decidió quedarse con lo guardado, y desde entonces no cambió ni el banco ni qué movimientos difieren. */
+  /* La fecha en un solo formato, para comparar: «2026-01-05», «05-01-2026», «5/1/2026» y «1/5/2026» en enero son el mismo día.
+     Con barras no se sabe si va primero el día o el mes: lo dice el mes del estado de cuenta. */
+  function fechaIgual(v, ym) {
+    const t = String(v == null ? "" : v).trim().replace(/[ T]\d{1,2}:\d{2}.*$/, ""), iso = t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/), otra = t.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})$/);
+    const arma = (a, m, d) => a + "-" + ("0" + m).slice(-2) + "-" + ("0" + d).slice(-2);
+    if (iso) return arma(iso[1], iso[2], iso[3]);
+    if (!otra) return t;
+    const [a, b] = [+otra[1], +otra[2]], mes = +String(ym).slice(5, 7), mesPrimero = b > 12 || (a === mes && b !== mes && a <= 12);
+    return arma(otra[3].length === 2 ? "20" + otra[3] : otra[3], mesPrimero ? a : b, mesPrimero ? b : a);
+  }
+  /* Empareja lo guardado con el banco. iguales: [{ m, b }], el mismo movimiento (un saldo vacío no es diferencia). faltan y sobran:
+     los demás. de: por cada movimiento del banco, de cuáles de aquí toma etiqueta, categoría y factura. */
+  function parear(aqui, banco, ym) {
+    const sinSaldo = r => movimiento(Object.assign({}, r, { date: fechaIgual(r.date, ym), saldo: 0 })), saldo = r => (+r.saldo || 0).toFixed(2), vacio = r => !+r.saldo;
+    const grupos = (filas, juntar) => { const g = new Map(); filas.forEach(r => { const k = sinSaldo(r), l = g.get(k) || []; if (!g.has(k)) g.set(k, l);
+      const i = juntar ? l.findIndex(x => saldo(x) === saldo(r)) : -1; if (i < 0) l.push(r); else l[i] = Object.assign({}, r, clasificacion([r, l[i]])); }); return g; };
+    const A = grupos(aqui || [], true), B = grupos(banco || []), iguales = [], faltan = [], sobran = [], de = new Map();
+    B.forEach((bs, k) => {
+      let ms = A.get(k) || []; A.delete(k); const libres = [];
+      const junta = (m, b) => { iguales.push({ m, b }); de.set(b, [m]); ms = ms.filter(x => x !== m); };
+      bs.forEach(b => { const m = ms.find(x => saldo(x) === saldo(b)) || iguales.map(x => x.m).find(x => sinSaldo(x) === k && saldo(x) === saldo(b)); if (m) junta(m, b); else libres.push(b); });
+      if (bs.length === 1 && libres.length) { const m = ms.find(x => vacio(x) || vacio(bs[0])); if (m) { junta(m, bs[0]); libres.pop(); } }
+      else if (libres.length && ms.length === libres.length && ms.every((m, i) => vacio(m) || vacio(libres[i]))) { const orden = ms.slice(); libres.splice(0).forEach((b, i) => junta(orden[i], b)); }
+      if (bs.length === 1 && ms.length) de.set(bs[0], (de.get(bs[0]) || []).concat(ms));
+      faltan.push(...libres); sobran.push(...ms);
+    });
+    A.forEach(ms => sobran.push(...ms));
+    return { iguales, faltan, sobran, de };
+  }
+  // la primera que trae etiqueta o categoría manda; la factura, la primera que haya
+  function clasificacion(ms) {
+    const c = ms.find(m => m.tag) || ms.find(m => m.category) || {}, f = ms.find(m => m.factura) || {};
+    return { tag: c.tag || "", category: c.category || "", source: c.source, reviewed: c.reviewed, factura: f.factura || "" };
+  }
   const ELEGIDO = "sa-conta-banco";          // "ym|cuenta" → marca; vive en la hoja (contaPreferencias, conta-privado.js)
   function bancoDistinto(ym, accId) {
     ordenar();
     const L = window.SpacioContaLive && window.SpacioContaLive.getStatement(ym, accId), s = leer(PREFIX + key(ym, accId));
     const aqui = s && !s.borrado ? s : !s && backendStatement(ym, accId);
     if (!L || !L.rows.length || !aqui) return null;
-    const cambios = comparar(aqui.rows, L.rows), faltan = cambios.filter(c => !c.aqui).map(c => c.hoja), sobran = cambios.filter(c => !c.hoja).map(c => c.aqui);
+    const p = parear(aqui.rows, L.rows, ym), { faltan, sobran } = p;
     // solo cuenta la etiqueta que trae el banco: la que la app puso sola (auto) no es otra versión
-    const etiquetas = cambios.filter(c => c.aqui && c.hoja && c.hoja.source === "sheet" && ((c.hoja.tag || "") !== (c.aqui.tag || "") || (c.hoja.category || "") !== (c.aqui.category || ""))).length;
+    const etiquetas = p.iguales.filter(({ m, b }) => b.source === "sheet" && ((b.tag || "") !== (m.tag || "") || (b.category || "") !== (m.category || ""))).length;
     if (!faltan.length && !sobran.length && !etiquetas) return null;
     const delBanco = L.rows.map(r => (r.source === "sheet" ? r : Object.assign({}, r, { tag: "", category: "" })));
     const marca = huella(delBanco) + "/" + huella(faltan.concat(sobran).map(r => ({ date: r.date, doc: r.doc, debit: r.debit, credit: r.credit, saldo: r.saldo })));
-    return { ym, accId, faltan, sobran, etiquetas, marca, elegido: (leer(ELEGIDO) || {})[key(ym, accId)] === marca };
+    /* Lo que haría «Usar la del banco»: agrega, quita y cambia (el mismo movimiento con otro saldo); y de lo que quita, cuántos
+       tienen etiqueta o categoría y cuántos factura que no pasan a ninguno del banco. */
+    const cambia = faltan.filter(b => p.de.get(b)).length, agrega = faltan.length - cambia, quita = sobran.length - cambia, queda = new Map();
+    p.de.forEach((ms, b) => { const c = clasificacion(ms); ms.forEach(m => queda.set(m, c)); });
+    const pierde = campos => sobran.filter(m => campos.some(k => m[k] && (queda.get(m) || {})[k] !== m[k])).length;
+    const casi = (n, de) => n >= 3 && n >= de * 0.8;
+    return { ym, accId, faltan, sobran, etiquetas, marca, agrega, quita, cambia, conEtiqueta: pierde(["tag", "category"]), conFactura: pierde(["factura"]),
+      formato: casi(agrega, L.rows.length) && casi(quita, aqui.rows.length), elegido: (leer(ELEGIDO) || {})[key(ym, accId)] === marca };
   }
   function bancoDistintos() {
     return allKeys().map(k => { const [ym, accId] = k.split("|"); return bancoDistinto(ym, accId); }).filter(Boolean).sort((a, b) => (a.ym + a.accId < b.ym + b.accId ? 1 : -1));
@@ -142,15 +184,18 @@
     const m = leer(ELEGIDO) || {}; m[key(ym, accId)] = d.marca; poner(ELEGIDO, m);
     if (window.SpacioContaPrivado) window.SpacioContaPrivado.cambio();
   }
-  /* Usar la del banco: sus movimientos. Si cambian los movimientos, los que ya estaban conservan su etiqueta; si solo cambian
-     etiquetas, quedan las del banco. La factura vinculada se conserva siempre. Responde si la hoja lo confirmó. */
+  /* Usar la del banco: sus movimientos, con la etiqueta, la categoría y la factura que ya tenían aquí. Pasan cuando fecha,
+     documento y monto coinciden con un solo movimiento del banco, aunque cambie el saldo; lo demás se quita, y la confirmación
+     dice cuántos tienen etiqueta o factura (bancoDistinto). Si solo cambian etiquetas, quedan las del banco y se conserva la
+     factura. Si parece un cambio de formato no hace nada. Responde si la hoja lo confirmó. */
   function usarBanco(ym, accId) {
-    const d = bancoDistinto(ym, accId); if (!d) return Promise.resolve(false);
-    const s = getStatement(ym, accId), L = window.SpacioContaLive.getStatement(ym, accId), mios = {}, soloEtiquetas = !d.faltan.length && !d.sobran.length;
-    s.rows.forEach(r => { mios[movimiento(r)] = r; });
+    const d = bancoDistinto(ym, accId); if (!d || d.formato) return Promise.resolve(false);
+    const s = getStatement(ym, accId), L = window.SpacioContaLive.getStatement(ym, accId), p = parear(s.rows, L.rows, ym), soloEtiquetas = !d.faltan.length && !d.sobran.length;
     s.rows = L.rows.map(r => {
-      const m = mios[movimiento(r)]; if (!m) return Object.assign({}, r);
-      return Object.assign({}, m, soloEtiquetas && r.source === "sheet" ? { tag: r.tag, category: r.category, source: "sheet", reviewed: true } : {});
+      const ms = p.de.get(r); if (!ms) return Object.assign({}, r);
+      const c = clasificacion(ms);
+      if (soloEtiquetas && r.source === "sheet") return Object.assign({}, r, { category: r.category || (c.tag === r.tag ? c.category : "") || "", factura: c.factura, reviewed: true });
+      return Object.assign({}, r, c.tag || c.category ? c : { factura: c.factura });
     });
     return saveStatement(s, true);
   }

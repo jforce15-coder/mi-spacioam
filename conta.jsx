@@ -313,6 +313,15 @@ function ContaDiferencias({ d, tr }) {
     </React.Fragment>
   );
 }
+/* Lo que dice la confirmación de «Usar la del banco»: qué entra, qué sale y qué clasificación se va con lo que sale. */
+function contaBancoQueCambia(d, tr) {
+  return [
+    tr("agrega " + d.agrega + " y quita " + d.quita + " movimiento(s).", "adds " + d.agrega + " and removes " + d.quita + " line(s)."),
+    d.cambia > 0 && tr("En " + d.cambia + " solo cambia el saldo.", "In " + d.cambia + " only the balance changes."),
+    d.quita > 0 && tr("De los que quita, " + d.conEtiqueta + " tienen etiqueta y " + d.conFactura + " factura.", "Of those removed, " + d.conEtiqueta + " have a tag and " + d.conFactura + " an invoice."),
+    tr("Los demás conservan su etiqueta, su categoría y su factura.", "The rest keep their tag, category and invoice."),
+  ].filter(Boolean).join(" ");
+}
 /* En una línea discreta: solo cambian etiquetas, ya se eligió dejar lo guardado, u otros meses por revisar. */
 function ContaBancoLineas({ distintos, ym, setYm, isAdmin, usarBanco, dejar, nombre, tr }) {
   const est = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, margin: "0 0 14px", fontSize: 11.5, color: "var(--fg-muted)" };
@@ -326,7 +335,7 @@ function ContaBancoLineas({ distintos, ym, setYm, isAdmin, usarBanco, dejar, nom
         <p key={d.accId} style={est}>
           <span>{nombre(d)}: {n(d) ? tr("se dejó lo guardado; el banco difiere en " + n(d) + " movimiento(s).", "kept what's saved; the bank differs in " + n(d) + " line(s).") : tr("el banco trae " + d.etiquetas + " etiqueta(s) distintas.", "the bank has " + d.etiquetas + " different tag(s).")}</span>
           {isAdmin && !n(d) && boton(tr("Dejar lo guardado", "Keep what's saved"), () => dejar(d))}
-          {isAdmin && boton(tr("Usar la del banco", "Use the bank's"), () => usarBanco(d))}
+          {isAdmin && !d.formato && boton(tr("Usar la del banco", "Use the bank's"), () => usarBanco(d))}
         </p>
       ))}
       {otros.length > 0 && <p style={est}><span>{tr("Tampoco coinciden con el banco:", "Also different from the bank:")}</span>{otros.map(m => <React.Fragment key={m}>{boton(contaMonthLabel(m), () => setYm(m))}</React.Fragment>)}</p>}
@@ -364,7 +373,7 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
     if (await window.saConfirm({ title: tr("¿Usar la versión del banco?", "Use the bank's version?"), label: tr("Mantén para usarla", "Hold to use it"), icon: "download", danger: true, es: lang === "es",
       body: nombreEstado(d) + ": " + (soloEtiquetas
         ? tr("cambia " + d.etiquetas + " etiqueta(s) por las del banco.", "changes " + d.etiquetas + " tag(s) to the bank's.")
-        : tr("agrega " + d.faltan.length + " y quita " + d.sobran.length + " movimiento(s). Los demás conservan su etiqueta.", "adds " + d.faltan.length + " and removes " + d.sobran.length + " line(s). The rest keep their tag.")) })) { window.SpacioContaStore.usarBanco(d.ym, d.accId).then(reload); reload(); }
+        : contaBancoQueCambia(d, tr)) })) { window.SpacioContaStore.usarBanco(d.ym, d.accId).then(reload); reload(); }
   };
   const avisoMeses = !liveBusy && window.SpacioContaLive ? window.SpacioContaLive.aviso() : null;
   const months = useMemo(() => {
@@ -537,10 +546,11 @@ function ContabilidadSection({ owner, isAdmin, isContador, lang, t, currency, fm
           <div style={{ flex: "1 1 260px", minWidth: 0 }}>
             {nombreEstado(d) + tr(" no coincide con el banco. Ves lo guardado", " doesn't match the bank. You see what's saved")}
             {[d.faltan.length && tr("le faltan " + d.faltan.length + " movimiento(s)", d.faltan.length + " line(s) missing"), d.sobran.length && tr("tiene " + d.sobran.length + " que el banco no trae", d.sobran.length + " not in the bank")].filter(Boolean).map((x, i) => (i ? tr(" y ", " and ") : ": ") + x).join("") + "."}
+            {d.formato && <strong style={{ display: "block", marginTop: 4, fontWeight: 600 }}>{tr("Parece un cambio de formato, no movimientos distintos: deja lo guardado y revisa cómo están escritos la fecha, el documento o el monto.", "This looks like a format change, not different lines: keep what's saved and check how the date, document or amount are written.")}</strong>}
             <ContaDiferencias d={d} tr={tr} />
           </div>
           {isAdmin && <button className="sa-file-btn ghost" onClick={() => { window.SpacioContaStore.dejarGuardado(d.ym, d.accId); reload(); }} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Dejar lo guardado", "Keep what's saved")}</button>}
-          {isAdmin && <button className="sa-file-btn ghost" onClick={() => usarBanco(d)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Usar la del banco", "Use the bank's")}</button>}
+          {isAdmin && !d.formato && <button className="sa-file-btn ghost" onClick={() => usarBanco(d)} style={{ padding: "7px 13px", fontSize: 11 }}>{tr("Usar la del banco", "Use the bank's")}</button>}
         </div>
       ))}
       <ContaBancoLineas distintos={distintos} ym={ym} setYm={setYm} isAdmin={isAdmin} usarBanco={usarBanco} dejar={(d) => { window.SpacioContaStore.dejarGuardado(d.ym, d.accId); reload(); }} nombre={nombreEstado} tr={tr} />
