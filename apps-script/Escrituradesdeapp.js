@@ -19,7 +19,7 @@ function miLibro_() { return SpreadsheetApp.getActiveSpreadsheet() || Spreadshee
 //    Las llaves antiguas (SpacioAM2026!, token de subida y la contraseña de meses cerrados) dejan de valer.
 var SA_UPLOAD_ACTIONS = { uploadFile: true, ping: true, ocrFactura: true, linkFacturas: true };
 // Lecturas que puede pedir cualquier usuario con acceso a Mi (socio, contador o administrador).
-var SA_USER_READ = { leerSetup: true };
+var SA_USER_READ = {};   // ninguna: la hoja se lee por leerHojas, que da a cada quien lo suyo
 
 var SA_VERSION = "2026-11-07a";
 // Acciones de solo lectura: no esperan el candado (una consulta nunca debe fallar
@@ -1595,7 +1595,7 @@ function aplicarRecurrentesAutomatico(e) {
 // SETUP sin contraseñas (oct 2026)
 // La pestaña SETUP tenía una columna «Password» con la contraseña de cada socio, y la app la descargaba entera
 // al abrir. Ya nadie la usa (todos entran con el login unificado), así que:
-//  · leerSetup devuelve SETUP sin las columnas de contraseña (la app lee SETUP por aquí).
+//  · leerSetup devuelve SETUP sin las columnas de contraseña; solo para el administrador principal (la app la lee por leerHojas).
 //  · Las escrituras (saveSetupRaw, addProperty, saveProfile) nunca escriben ni borran esa columna.
 //  · La primera lectura vacía la columna en la hoja (sa_quitarClavesDeSetup_), para que tampoco salga por el
 //    lector de hojas ni por la descarga directa. Antes guarda un respaldo en las Propiedades del script:
