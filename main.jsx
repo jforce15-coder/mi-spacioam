@@ -99,7 +99,7 @@
         if (s.length === 1) return cap(SpacioI18n.monthLong(lang, a.m)) + " " + a.y;
         return cap(a.label[lang]) + " " + a.y + " — " + cap(b.label[lang]) + " " + b.y;
       })();
-      const contextLine = SpacioInsights.hero(lang, pdata.cur, pdata.hist);
+      const contextLine = SpacioInsights.hero(lang, pdata.cur, pdata.hist, !property);
 
       const lastSlice = pdata.slice[pdata.slice.length - 1];
       const reportYM = lastSlice ? { y: lastSlice.y, m: lastSlice.m } : null;

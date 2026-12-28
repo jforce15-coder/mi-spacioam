@@ -38,7 +38,8 @@ const DistributionSection = ({ pdata, fmt, t, lang }) => {
                   <span style={{ fontFamily: "var(--sans)", fontSize: 13.5, letterSpacing: "0.03em", color: "var(--ink)" }}>{s.label}</span>
                 </span>
                 <span style={{ display: "inline-flex", alignItems: "baseline", gap: 10 }}>
-                  <span style={{ fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.08em", color: "var(--fg-muted)" }}>{s.pretty} {t("of_total")}</span>
+                  {/* En el teléfono «64% del total» se partía en dos líneas: el % no se corta y «del total» se calla en pantallas angostas. */}
+                  <span className="sa-dist-pct" style={{ fontFamily: "var(--sans)", fontSize: 11, letterSpacing: "0.08em", color: "var(--fg-muted)", whiteSpace: "nowrap" }}>{s.pretty}<span className="sa-dist-of"> {t("of_total")}</span></span>
                   <span style={{ fontFamily: "var(--sans)", fontSize: 14, fontWeight: 600, color: "var(--ink)", minWidth: 86, textAlign: "right" }}>{moneyEl(s.value)}</span>
                 </span>
               </div>
@@ -233,12 +234,16 @@ function expenseKey(r) {
 }
 
 const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
-  const { money } = fmt;
+  /* Con centavos, como el Resumen: redondeado a dólares, las filas ($374 + $374 + $374) no sumaban el total ($1,121)
+     (ronda de Mi, 28-dic-2026). */
+  const money = fmt.money2 || fmt.money;
+  /* Cada gasto se suma tal como se ve (en centavos): así el subtotal y el total son la suma exacta de las filas. */
+  const cts = (v) => Math.round((v || 0) * 100) / 100;
   // insumos & gastos se registra en GTQ: en modo GTQ se muestra el valor crudo
   // (amountGTQ) sin la conversión USD↔GTQ, que introducía un desfase de redondeo.
   const expGTQ = (r) => (r.amountGTQ != null ? r.amountGTQ : (r.amount || 0) * SpacioI18n.GTQ_RATE);
   const expAmt = (r) => fmt.currency === "GTQ" ? fmt.gtq(expGTQ(r)) : money(r.amount);
-  const expSum = (rs) => fmt.currency === "GTQ" ? fmt.gtq(rs.reduce((a, r) => a + expGTQ(r), 0)) : money(rs.reduce((a, r) => a + (r.amount || 0), 0));
+  const expSum = (rs) => fmt.currency === "GTQ" ? fmt.gtq(rs.reduce((a, r) => a + expGTQ(r), 0)) : money(rs.reduce((a, r) => a + cts(r.amount), 0));
   const [open, setOpen] = useState(false);
   const [invBox, setInvBox] = useState(null);
   const [repBox, setRepBox] = useState(null);   // detalle del reporte de mantenimiento
@@ -314,7 +319,7 @@ const ExpensesSection = ({ activeProps, pdata, fmt, t, lang, isAdmin }) => {
   };
   const rows = isAdmin ? billRows : mergeByOrder(billRows);
   // El total consolidado = suma de los movimientos mostrados en el período.
-  const rowsTotal = rows.reduce((a, r) => a + (r.amount || 0), 0);
+  const rowsTotal = rows.reduce((a, r) => a + cts(r.amount), 0);
   const resumenTotal = pdata.cur.insumos + pdata.cur.reparaciones;
   const total = rows.length ? rowsTotal : resumenTotal;
   const totalDisplay = fmt.currency === "GTQ" ? (rows.length ? expSum(rows) : money(resumenTotal)) : money(total);
