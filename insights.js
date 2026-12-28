@@ -9,15 +9,18 @@
   function vsProm(occ, avg) { const a = Math.round(occ * 100), b = Math.round(avg * 100); return a > b ? 1 : a < b ? -1 : 0; }
 
   window.SpacioInsights = {
-    hero(lang, cur, hist) {
+    /* Con varias propiedades a la vista (varias) el promedio es del portafolio, no «de la propiedad» (ronda de Mi, 28-dic-2026). */
+    hero(lang, cur, hist, varias) {
       const occ = cur.ocupacionAjustada, avg = hist.avgOcc;
       const v = vsProm(occ, avg);
       if (lang === "es") {
-        if (!v) return `Ocupación del ${pct(occ)}, igual al promedio histórico de la propiedad.`;
-        return `Ocupación del ${pct(occ)}, ${v > 0 ? "por encima del" : "por debajo del"} promedio histórico de ${pct(avg)} de la propiedad.`;
+        const de = varias ? "del portafolio" : "de la propiedad";
+        if (!v) return `Ocupación del ${pct(occ)}, igual al promedio histórico ${de}.`;
+        return `Ocupación del ${pct(occ)}, ${v > 0 ? "por encima del" : "por debajo del"} promedio histórico de ${pct(avg)} ${de}.`;
       }
-      if (!v) return `Occupancy of ${pct(occ)}, in line with the property's historical average.`;
-      return `Occupancy of ${pct(occ)}, ${v > 0 ? "above" : "below"} the property's historical average of ${pct(avg)}.`;
+      const of = varias ? "the portfolio's" : "the property's";
+      if (!v) return `Occupancy of ${pct(occ)}, in line with ${of} historical average.`;
+      return `Occupancy of ${pct(occ)}, ${v > 0 ? "above" : "below"} ${of} historical average of ${pct(avg)}.`;
     },
     netContext(lang, cur, prev, money) {
       const d = prev ? (cur.ingresoNeto - prev.ingresoNeto) : null;

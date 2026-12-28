@@ -301,6 +301,7 @@
   .sa-dist-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0;
     border-bottom: 1px solid var(--ink-08); }
   .sa-dist-row:last-child { border-bottom: none; }
+  @media (max-width: 420px) { .sa-dist-of { display: none; } }   /* teléfono: «64%» sin «del total», en una línea */
 
   /* ---------- Evolution ---------- */
   .sa-evo-scroll { overflow-x: auto; }
@@ -318,6 +319,8 @@
   .sa-exp-date { font-family: var(--sans); font-size: 11px; letter-spacing: 0.04em; color: var(--fg-muted); white-space: nowrap; }
   .sa-exp-desc { font-family: var(--sans); font-size: 13px; letter-spacing: 0.02em; color: var(--ink); }
   .sa-exp-amt { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--ink); text-align: right; white-space: nowrap; }
+  /* Teléfono: la fecha del gasto («18 nov») usa menos ancho, para que los montos con centavos quepan (ronda de Mi, 28-dic-2026). */
+  @media (max-width: 420px) { .sa-exp-row { grid-template-columns: 46px 1fr auto; gap: 10px; } }
   .sa-viewall { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: none;
     border-top: 1px solid var(--warm-grey); background: transparent; cursor: pointer; padding: 15px;
     font-family: var(--sans); font-size: 10.5px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--fg-muted); }
@@ -491,7 +494,7 @@
   <script src="facturas-batch.js?v=20261127rap"></script>
   <script src="i18n.js?v=20261227cuenta"></script>
   <script src="aggregate.js?v=20260820"></script>
-  <script src="insights.js?v=20261224ronda"></script>
+  <script src="insights.js?v=20261228ronda"></script>
   <script src="pedidosya-parse.js?v=20261207rec"></script>
   <script src="reportes-import.js?v=20261227banco2"></script>
   <script src="conta-privado.js?v=20261227banco3"></script>
@@ -515,7 +518,7 @@
   <script type="text/x-mi-jsx" src="pedidosya-ui.jsx?v=20261008"></script>
   <script type="text/x-mi-jsx" src="pedidosya.jsx?v=20261227banco2"></script>
   <script type="text/x-mi-jsx" src="dashboard.jsx?v=20261224inst"></script>
-  <script type="text/x-mi-jsx" src="sections.jsx?v=20261227mio1"></script>
+  <script type="text/x-mi-jsx" src="sections.jsx?v=20261228ronda"></script>
   <script type="text/x-mi-jsx" src="retencion-batch.jsx?v=20261014"></script>
   <script type="text/x-mi-jsx" src="conta.jsx?v=20261227mio1"></script>
   <script type="text/x-mi-jsx" src="conta-facturas.jsx?v=20261227mio1"></script>
@@ -524,7 +527,7 @@
   <script type="text/x-mi-jsx" src="conta-pl.jsx?v=20261227a"></script>
   <script type="text/x-mi-jsx" src="fichasocio.jsx?v=20261114fs"></script>
 
-  <script type="text/x-mi-jsx" src="main.jsx?v=20261227banco2"></script>
+  <script type="text/x-mi-jsx" src="main.jsx?v=20261228ronda"></script>
   <!-- Mi abre con el código ya compilado (build/, lo genera GitHub con compilar-jsx.yml): el teléfono ya no descarga
        Babel (~3 MB) ni compila ~1 MB de JSX en cada apertura. Si build/ falta o no coincide, compila aquí como antes. -->
   <script>
